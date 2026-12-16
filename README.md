@@ -14,4 +14,4 @@ Publish: `SAS_KEY=/path/to/sas-updater.secret php tools/publish.php --push sas-e
 Always bump the plugin's `Version:` header first, or the site will not offer an update.
 
 ## Source layout
-The live site has four custom plugins: sas-ebay-listings-integration, sas-ebay-product-importer, sas-homepage-listings-fix and sas-woocommerce-theme. Only sas-ebay-listings-integration (0.1.1) is in `plugins/` so far; add the others from the live site before their first release here.
+The live site has four custom plugins: sas-ebay-listings-integration, sas-ebay-product-importer, sas-homepage-listings-fix and sas-woocommerce-theme. All four are in `plugins/` at the versions live on 16 Dec 2026 (listings integration 0.1.1, product importer 0.1.2, homepage listings fix 0.1.0, WooCommerce theme 0.1.3). The site is sometimes edited in place, so re-sync the source from the site before cutting a release.
