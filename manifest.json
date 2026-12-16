@@ -1,0 +1,15 @@
+{
+    "plugins": {
+        "sas-ebay-listings-integration": {
+            "version": "0.1.1",
+            "sha256": "3b116d179ebe3d930b2e63c5f32279827c7383a0e35ce2ede688f35bc4666000",
+            "signature": "9ckUholOGY4+KJ9HcpMnND6tQrGn5epO30AD3QYmEhH/4f6ePT8ipkl4nDx8RdOtoYCUpSJk7OkjcvyU1B9hAQ=="
+        },
+        "sas-updater": {
+            "version": "0.1.0",
+            "sha256": "a049703cf5dcead693f70681f605dc001227980d97e84066867383ceb2724f78",
+            "signature": "pJ/SrIeYKe8qVOt/ONTWKrtR5LfdzVkWKqF2a05Q0DJcJZ11QIrP5pWMXWx0Tx6mm0I2aWKQ8AtYW6l0Dt98CQ=="
+        }
+    },
+    "updated": "2026-12-16T12:16:15+00:00"
+}
