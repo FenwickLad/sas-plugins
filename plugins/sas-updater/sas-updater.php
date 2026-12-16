@@ -1,13 +1,13 @@
 <?php
 /**
  * Plugin Name: SAS Updater
- * Description: One-click updates for the Specialist Auction Services plugins from the private release repository. Only installs zips whose signature verifies.
- * Version: 0.1.0
+ * Description: Automatic updates for the Specialist Auction Services plugins from the private release repository. Only installs zips whose signature verifies.
+ * Version: 0.2.0
  * Author: Specialist Auction Services
  */
 if (!defined('ABSPATH')) exit;
 
-define('SAS_UPD_VERSION', '0.1.0');
+define('SAS_UPD_VERSION', '0.2.0');
 define('SAS_UPD_REPO', 'FenwickLad/sas-plugins');
 define('SAS_UPD_PUBKEY', 'ricKM11zU+XY3K75YBIpcHniDx6Gl+SsdYVJrMa9mmw='); // Ed25519 public key (base64). Zips must be signed with the matching private key.
 
@@ -104,6 +104,51 @@ add_filter('upgrader_pre_download', function ($reply, $package, $upgrader) {
     return $tmp;
 }, 10, 3);
 
+/* ---------- Automatic updates (installed sas-* plugins only) ---------- */
+/* WordPress's own twice-daily auto-updater may also pick them up. */
+add_filter('auto_update_plugin', function ($update, $item) {
+    $slug = is_object($item) && !empty($item->slug) ? (string) $item->slug : '';
+    return preg_match('/^sas-[a-z0-9-]+$/', $slug) ? true : $update;
+}, 10, 2);
+
+/* Our own hourly run, so a release lands within the hour without anyone pressing Update. */
+add_action('init', function () { if (!wp_next_scheduled('sas_upd_auto')) wp_schedule_event(time() + 300, 'hourly', 'sas_upd_auto'); });
+register_deactivation_hook(__FILE__, function () { wp_clear_scheduled_hook('sas_upd_auto'); });
+add_action('sas_upd_auto', 'sas_upd_auto_run');
+function sas_upd_auto_run() {
+    if (get_transient('sas_upd_running')) return;
+    if (sas_upd_token() === '') return;
+    set_transient('sas_upd_running', 1, 15 * MINUTE_IN_SECONDS);
+    require_once ABSPATH . 'wp-admin/includes/plugin.php';
+    require_once ABSPATH . 'wp-admin/includes/file.php';
+    require_once ABSPATH . 'wp-admin/includes/misc.php';
+    require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+    delete_transient('sas_upd_manifest'); delete_site_transient('update_plugins'); wp_update_plugins();
+    $t = get_site_transient('update_plugins'); $todo = array();
+    foreach ((array) (is_object($t) ? $t->response : array()) as $file => $item) {
+        if (is_object($item) && preg_match('/^sas-[a-z0-9-]+$/', (string) ($item->slug ?? ''))) $todo[$file] = $item->new_version;
+    }
+    if (!$todo) { delete_transient('sas_upd_running'); return; }
+    /* Update the updater itself last, so this run finishes with the code it started with. */
+    uksort($todo, function ($a, $b) { return (strpos($a, 'sas-updater/') === 0) <=> (strpos($b, 'sas-updater/') === 0); });
+    foreach ($todo as $file => $ver) {
+        $was_active = is_plugin_active($file);
+        $up = new Plugin_Upgrader(new Automatic_Upgrader_Skin());
+        $r = $up->upgrade($file);
+        if ($r === true || $r === null && !is_wp_error($up->skin->result)) {
+            if ($was_active && !is_plugin_active($file)) {
+                $a = activate_plugin($file, '', false, true);
+                if (is_wp_error($a)) { sas_upd_log('AUTO: ' . $file . ' updated to ' . $ver . ' but would not reactivate: ' . $a->get_error_message()); continue; }
+            }
+            sas_upd_log('AUTO: updated ' . $file . ' to ' . $ver . '.');
+        } else {
+            $msg = is_wp_error($r) ? $r->get_error_message() : (is_wp_error($up->skin->result) ? $up->skin->result->get_error_message() : 'unknown error');
+            sas_upd_log('AUTO: ' . $file . ' ' . $ver . ' not installed: ' . $msg);
+        }
+    }
+    wp_clean_plugins_cache(); delete_transient('sas_upd_running');
+}
+
 /* ---------- Admin page: Tools > Plugin Updates ---------- */
 add_action('admin_menu', function () { add_management_page('Plugin Updates', 'Plugin Updates', 'manage_options', 'sas-updater', 'sas_upd_page'); });
 add_action('admin_post_sas_upd_save', function () {
@@ -121,7 +166,7 @@ function sas_upd_page() {
     if (!current_user_can('manage_options')) return;
     if (!function_exists('get_plugins')) require_once ABSPATH . 'wp-admin/includes/plugin.php';
     $installed = get_plugins(); $man = sas_upd_manifest(); $has = sas_upd_token() !== '';
-    echo '<div class="wrap"><h1>Plugin Updates</h1><p>New versions of the SAS plugins appear in the normal <a href="' . esc_url(admin_url('plugins.php')) . '">Plugins</a> screen as one-click updates. Each zip is signed, and the site refuses any that does not verify.</p>';
+    echo '<div class="wrap"><h1>Plugin Updates</h1><p>New versions of the SAS plugins already on this site install themselves within about an hour (they also show in the <a href="' . esc_url(admin_url('plugins.php')) . '">Plugins</a> screen). Each zip is signed, and the site refuses any that does not verify. Next automatic run: ' . esc_html(($n = wp_next_scheduled('sas_upd_auto')) ? get_date_from_gmt(gmdate('Y-m-d H:i:s', $n), 'j M H:i') : 'not scheduled') . '.</p>';
     if (!empty($_GET['saved'])) echo '<div class="notice notice-success"><p>Saved.</p></div>';
     if (!empty($_GET['checked'])) echo '<div class="notice notice-success"><p>Checked for updates.</p></div>';
     if (!function_exists('sodium_crypto_sign_verify_detached')) echo '<div class="notice notice-error"><p>This server has no libsodium, so updates cannot be verified and will be refused.</p></div>';

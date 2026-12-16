@@ -16,9 +16,9 @@
             "signature": "ZvDY5g2wkRM7RhtRBqN/FsFQ/2MTuGKPyFVhJ9AMtP2oPEjeJaWVovtmdQ49P3LAgYMfwMfwRwwN48KA5FxUCg=="
         },
         "sas-updater": {
-            "version": "0.1.0",
-            "sha256": "a049703cf5dcead693f70681f605dc001227980d97e84066867383ceb2724f78",
-            "signature": "pJ/SrIeYKe8qVOt/ONTWKrtR5LfdzVkWKqF2a05Q0DJcJZ11QIrP5pWMXWx0Tx6mm0I2aWKQ8AtYW6l0Dt98CQ=="
+            "version": "0.2.0",
+            "sha256": "1ab1f7a457991b8c1371956c55d74c57eab678ce1e2d1f3dc63c2f764d9f8ebe",
+            "signature": "EKWcyQYHfEFOTtulSr8XUvpoDKZvyoKJYgqKghGyZstewy2HL2mgJsj9bccvADGm1bGGCjKHrD4VwF4zkVnrCg=="
         },
         "sas-woocommerce-theme": {
             "version": "0.1.3",
@@ -26,5 +26,5 @@
             "signature": "b3DLKWRfNkDntCoLgPiboBVYT/yWD6u3MR8soZB4RnRuuDoIvrnxsM3Ea69NIsn2fOqTHZ5E50VtvS3P0O/AAQ=="
         }
     },
-    "updated": "2026-12-16T12:54:41+00:00"
+    "updated": "2026-12-16T12:57:59+00:00"
 }
