@@ -1,0 +1,27 @@
+
+.sas-ebay-import {
+  max-width: 1180px;
+}
+.sas-ebay-import .sas-card {
+  margin: 18px 0;
+  padding: 20px;
+  border: 1px solid #dcdcde;
+  border-radius: 8px;
+  background: #fff;
+}
+.sas-ebay-import .sas-card h2 {
+  margin-top: 0;
+}
+.sas-ebay-import td {
+  vertical-align: top;
+}
+.sas-ebay-import code {
+  word-break: break-all;
+}
+
+.sas-cleanup-preview {
+  margin: 12px 0 18px;
+}
+.sas-cleanup-preview td {
+  word-break: break-word;
+}
