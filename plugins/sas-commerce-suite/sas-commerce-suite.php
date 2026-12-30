@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SAS Commerce Suite
  * Description: The SAS eBay auto lister, intake app, fulfilment queue, stock and price safety, AI settings, alerts, Postmark email and site styling, moved from must-use files so they update through GitHub.
- * Version: 1.1.1
+ * Version: 1.2.0
  * Author: Specialist Auction Services
  * Requires PHP: 8.0
  */
@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SAS_SUITE_VERSION', '1.1.1');
+define('SAS_SUITE_VERSION', '1.2.0');
 
 /*
  * Modules, loaded in the same alphabetical order they had as must-use files.
@@ -72,6 +72,7 @@ foreach (sas_suite_modules() as $sas_suite_file) {
     require_once __DIR__ . '/modules/' . substr($sas_suite_file, 0, -4) . '.inc'; // .inc so WordPress never mistakes a module for a plugin
 }
 unset($sas_suite_file);
+require_once __DIR__ . '/modules/sas-team-account.inc';
 
 add_action('admin_init', function () {
     if (!current_user_can('manage_options') || !defined('WPMU_PLUGIN_DIR') || get_transient('sas_suite_handover_lock')) {
