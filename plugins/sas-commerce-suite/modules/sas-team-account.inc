@@ -62,3 +62,29 @@ add_action('login_init', function () {
         $_POST['rememberme'] = 'forever';
     }
 });
+
+/* Profile picture for TheSASTeam: the round SAS site icon instead of Gravatar. */
+add_filter('pre_get_avatar_data', function ($args, $id_or_email) {
+    $uid = 0;
+    if (is_numeric($id_or_email)) {
+        $uid = (int) $id_or_email;
+    } elseif ($id_or_email instanceof WP_User) {
+        $uid = $id_or_email->ID;
+    } elseif ($id_or_email instanceof WP_Post) {
+        $uid = (int) $id_or_email->post_author;
+    } elseif ($id_or_email instanceof WP_Comment) {
+        $uid = (int) $id_or_email->user_id;
+    } elseif (is_string($id_or_email) && is_email($id_or_email)) {
+        $u = get_user_by('email', $id_or_email);
+        $uid = $u ? $u->ID : 0;
+    }
+    if ($uid && sas_team_is_user($uid)) {
+        $size = max(32, (int) ($args['size'] ?? 96) * 2);
+        $url = get_site_icon_url(min(512, $size));
+        if ($url) {
+            $args['url'] = $url;
+            $args['found_avatar'] = true;
+        }
+    }
+    return $args;
+}, 10, 2);
