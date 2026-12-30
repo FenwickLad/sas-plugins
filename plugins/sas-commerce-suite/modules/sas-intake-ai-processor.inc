@@ -14,6 +14,7 @@ final class SAS_Intake_AI_Processor {
         add_action( 'save_post_sas_intake_item', array( __CLASS__, 'queue_on_capture' ), 30, 3 );
         add_action( 'sas_intake_process_item', array( __CLASS__, 'cron_process' ), 10, 1 );
         add_action( 'admin_post_sas_intake_ai_process', array( __CLASS__, 'admin_process' ) );
+        add_action( 'admin_post_sas_intake_apply_prices', array( __CLASS__, 'admin_apply_prices' ) );
         add_action( 'add_meta_boxes_sas_intake_item', array( __CLASS__, 'intake_metabox' ) );
         add_action( 'add_meta_boxes_product', array( __CLASS__, 'product_metabox' ) );
         add_filter( 'cron_schedules', array( __CLASS__, 'cron_schedules' ) );
@@ -285,9 +286,66 @@ final class SAS_Intake_AI_Processor {
         update_post_meta( $product_id, '_sas_ai_review_required', 1 );
         if ( isset( $pricing['recommended_sas'] ) && is_numeric( $pricing['recommended_sas'] ) ) update_post_meta( $product_id, '_sas_suggested_price', (string) $pricing['recommended_sas'] );
         if ( isset( $pricing['recommended_ebay'] ) && is_numeric( $pricing['recommended_ebay'] ) ) update_post_meta( $product_id, '_sas_suggested_ebay_price', (string) $pricing['recommended_ebay'] );
+        self::apply_prices( $product_id, $pricing, false );
         if ( ! empty( $ident['brand'] ) ) update_post_meta( $product_id, '_sas_ai_brand', sanitize_text_field( $ident['brand'] ) );
         if ( ! empty( $ident['model'] ) ) update_post_meta( $product_id, '_sas_ai_model', sanitize_text_field( $ident['model'] ) );
         if ( ! empty( $ident['mpn_reference'] ) ) update_post_meta( $product_id, '_sas_ai_mpn', sanitize_text_field( $ident['mpn_reference'] ) );
+    }
+
+    /**
+     * Put the researched prices on the (draft) product. Without $force, only fills a price that is still empty,
+     * so a price someone typed is never overwritten.
+     */
+    public static function apply_prices( $product_id, $pricing, $force = false ) {
+        $product = function_exists( 'wc_get_product' ) ? wc_get_product( $product_id ) : null;
+        if ( ! $product || ! is_array( $pricing ) ) return array();
+        $done = array();
+        $sas = $pricing['recommended_sas'] ?? ( $pricing['typical'] ?? null );
+        if ( is_numeric( $sas ) && (float) $sas > 0 && ( $force || $product->get_regular_price() === '' ) ) {
+            $product->set_regular_price( wc_format_decimal( $sas, 2 ) );
+            $product->save();
+            update_post_meta( $product_id, '_sas_price_source', 'ai:' . current_time( 'mysql' ) );
+            $done['website'] = (float) $sas;
+        }
+        $ebay = $pricing['recommended_ebay'] ?? null;
+        if ( is_numeric( $ebay ) && (float) $ebay > 0 && ( $force || get_post_meta( $product_id, '_sas_ebay_price', true ) === '' ) ) {
+            update_post_meta( $product_id, '_sas_ebay_price', wc_format_decimal( $ebay, 2 ) );
+            $done['ebay'] = (float) $ebay;
+        }
+        return $done;
+    }
+
+    public static function admin_apply_prices() {
+        if ( ! current_user_can( 'manage_woocommerce' ) ) wp_die( 'Not allowed.' );
+        $pid = absint( $_GET['product_id'] ?? 0 );
+        check_admin_referer( 'sas_intake_apply_prices_' . $pid );
+        $done = self::apply_prices( $pid, get_post_meta( $pid, '_sas_ai_pricing', true ), true );
+        wp_safe_redirect( add_query_arg( array( 'page' => 'sas-intake-queue', 'sas_prices_applied' => $done ? 1 : 0 ), admin_url( 'admin.php' ) ) );
+        exit;
+    }
+
+    /** Short pricing panel for the Intake Queue cards. */
+    public static function pricing_panel( $item_id, $product_id ) {
+        $result = get_post_meta( $item_id, '_sas_ai_result', true );
+        if ( ! is_array( $result ) ) return '';
+        $p = is_array( $result['pricing'] ?? null ) ? $result['pricing'] : array();
+        $f = function ( $v ) { return is_numeric( $v ) ? '£' . number_format( (float) $v, 2 ) : '—'; };
+        $h = '<div style="margin-top:10px;padding:10px;border-radius:8px;background:#f5f8ff;border:1px solid #dbe2ee">';
+        $h .= '<strong>AI price research</strong> (confidence ' . (int) ( $p['pricing_confidence'] ?? 0 ) . '%)<br>';
+        $h .= 'Market range: ' . $f( $p['low'] ?? null ) . ' – ' . $f( $p['high'] ?? null ) . ' (typical ' . $f( $p['typical'] ?? null ) . ')<br>';
+        $h .= 'Suggested website price: <strong>' . $f( $p['recommended_sas'] ?? null ) . '</strong><br>';
+        $h .= 'Suggested eBay price: <strong>' . $f( $p['recommended_ebay'] ?? null ) . '</strong><br>';
+        $comps = is_array( $result['comparables'] ?? null ) ? count( $result['comparables'] ) : 0;
+        $h .= 'Comparables found: ' . $comps;
+        if ( ! empty( $p['pricing_notes'] ) ) $h .= '<br><em>' . esc_html( wp_trim_words( $p['pricing_notes'], 45 ) ) . '</em>';
+        if ( $product_id && function_exists( 'wc_get_product' ) && ( $prod = wc_get_product( $product_id ) ) ) {
+            $h .= '<br>Product now: website ' . $f( $prod->get_regular_price() ) . ', eBay ' . $f( get_post_meta( $product_id, '_sas_ebay_price', true ) ?: $prod->get_regular_price() );
+            if ( is_numeric( $p['recommended_sas'] ?? null ) || is_numeric( $p['recommended_ebay'] ?? null ) ) {
+                $h .= '<br><a class="button button-small" style="margin-top:6px" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=sas_intake_apply_prices&product_id=' . $product_id ), 'sas_intake_apply_prices_' . $product_id ) ) . '">Apply suggested prices</a>';
+            }
+        }
+        $h .= ' <a class="button button-small" style="margin-top:6px" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=sas_intake_ai_process&item_id=' . $item_id ), 'sas_intake_ai_process_' . $item_id ) ) . '">Research again</a>';
+        return $h . '</div>';
     }
 
     public static function cron_process( $item_id ) { self::process( $item_id, false ); }

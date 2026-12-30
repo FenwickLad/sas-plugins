@@ -451,11 +451,11 @@ final class SAS_Intake_API {
         $data = $response instanceof WP_REST_Response ? $response->get_data() : array();
         $items = $data['items'] ?? array();
         ?>
-        <div class="wrap"><h1>SAS Intake Queue</h1><p>Items captured today through the SAS Intake API.</p>
+        <div class="wrap"><h1>SAS Intake Queue</h1><p>Items captured today through the SAS Intake API.</p><?php if ( isset( $_GET['sas_prices_applied'] ) ) echo $_GET['sas_prices_applied'] ? '<div class="notice notice-success"><p>Suggested prices applied to the draft product.</p></div>' : '<div class="notice notice-warning"><p>No researched price to apply for that item.</p></div>'; ?>
         <style>.sas-intake-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px}.sas-intake-card{background:#fff;border:1px solid #dbe2ee;border-radius:12px;padding:18px;box-shadow:0 8px 24px rgba(7,23,71,.06)}.sas-intake-card img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#f3f6fb}.sas-intake-card h2{font-size:18px;margin:12px 0 6px}.sas-intake-meta{font-size:13px;color:#475467;line-height:1.7}</style>
         <?php if ( !$items ) : ?><div class="notice notice-info"><p>No intake items captured today.</p></div><?php else : ?><div class="sas-intake-grid">
         <?php foreach($items as $item): $first=$item['images'][0]['url']??''; ?>
-            <article class="sas-intake-card"><?php if($first): ?><img src="<?php echo esc_url($first); ?>" alt=""><?php endif; ?><h2><?php echo esc_html($item['title']); ?></h2><div class="sas-intake-meta">Mode: <?php echo esc_html($item['mode']); ?><br>Status: <?php echo esc_html($item['status']); ?><br><?php if(!empty($item['product_id'])): ?>Product: <a href="<?php echo esc_url(get_edit_post_link($item['product_id'],'raw')); ?>">#<?php echo esc_html($item['product_id']); ?></a><?php endif; ?></div></article>
+            <article class="sas-intake-card"><?php if($first): ?><img src="<?php echo esc_url($first); ?>" alt=""><?php endif; ?><h2><?php echo esc_html($item['title']); ?></h2><div class="sas-intake-meta">Mode: <?php echo esc_html($item['mode']); ?><br>Status: <?php echo esc_html($item['status']); ?><br><?php if(!empty($item['product_id'])): ?>Product: <a href="<?php echo esc_url(get_edit_post_link($item['product_id'],'raw')); ?>">#<?php echo esc_html($item['product_id']); ?></a><?php endif; ?></div><?php if ( class_exists( 'SAS_Intake_AI_Processor' ) ) echo SAS_Intake_AI_Processor::pricing_panel( (int) $item['item_id'], (int) ( $item['product_id'] ?? 0 ) ); ?></article>
         <?php endforeach; ?></div><?php endif; ?></div>
         <?php
     }
