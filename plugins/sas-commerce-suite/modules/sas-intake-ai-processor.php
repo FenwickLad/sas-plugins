@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: SAS Intake AI Processor
- * Description: Automatically identifies, researches and enriches SAS intake items with OpenAI, then updates linked WooCommerce drafts for review.
- * Version: 0.1.0
+ * Description: Automatically identifies, researches and enriches SAS intake items with Claude (OpenAI as fallback), then updates linked WooCommerce drafts for review.
+ * Version: 0.2.0
  */
 if ( ! defined( 'ABSPATH' ) ) exit;
 
@@ -54,6 +54,71 @@ final class SAS_Intake_AI_Processor {
         return $m ?: 'gpt-5.6';
     }
 
+    private static function claude_key() { return trim( (string) get_option( 'sas_anthropic_api_key', '' ) ); }
+    private static function claude_model() {
+        $m = trim( (string) get_option( 'sas_intake_claude_model', '' ) );
+        return $m !== '' ? $m : 'claude-sonnet-5-6';
+    }
+    /* Claude unless switched off or no Claude key; OpenAI is the fallback. */
+    private static function provider() {
+        $p = (string) get_option( 'sas_intake_ai_provider', 'claude' );
+        if ( $p === 'openai' && self::key() !== '' ) return 'openai';
+        if ( self::claude_key() !== '' ) return 'claude';
+        return self::key() !== '' ? 'openai' : '';
+    }
+
+    /* Photo for Claude: the local file when it is still on the server (under 5MB), otherwise its R2/web address. */
+    private static function claude_image_block( $attachment_id ) {
+        $mime = get_post_mime_type( $attachment_id );
+        if ( ! in_array( $mime, array( 'image/jpeg', 'image/png', 'image/webp', 'image/gif' ), true ) ) return null;
+        $path = get_attached_file( $attachment_id );
+        if ( $path && is_readable( $path ) && filesize( $path ) && filesize( $path ) <= 5 * 1024 * 1024 ) {
+            $data = file_get_contents( $path );
+            if ( $data !== false ) return array( 'type' => 'image', 'source' => array( 'type' => 'base64', 'media_type' => $mime, 'data' => base64_encode( $data ) ) );
+        }
+        $url = wp_get_attachment_image_url( $attachment_id, 'large' ) ?: wp_get_attachment_url( $attachment_id );
+        if ( $url && strpos( $url, 'https://' ) === 0 ) return array( 'type' => 'image', 'source' => array( 'type' => 'url', 'url' => $url ) );
+        return null;
+    }
+
+    private static function call_claude( $item ) {
+        $content = array();
+        $image_count = 0;
+        foreach ( array_slice( self::attachment_ids( $item->ID ), 0, 6 ) as $attachment_id ) {
+            $block = self::claude_image_block( $attachment_id );
+            if ( ! $block ) continue;
+            $content[] = $block; $image_count++;
+        }
+        $content[] = array( 'type' => 'text', 'text' => self::prompt( $item ) );
+        $messages = array( array( 'role' => 'user', 'content' => $content ) );
+        $body = null; $texts = array();
+        for ( $turn = 0; $turn < 4; $turn++ ) {
+            $response = wp_remote_post( 'https://api.anthropic.com/v1/messages', array(
+                'timeout' => 180,
+                'headers' => array( 'x-api-key' => self::claude_key(), 'anthropic-version' => '2023-06-01', 'content-type' => 'application/json' ),
+                'body' => wp_json_encode( array(
+                    'model' => self::claude_model(),
+                    'max_tokens' => 8000,
+                    'messages' => $messages,
+                    'tools' => array( array( 'type' => 'web_search_20250305', 'name' => 'web_search', 'max_uses' => 6, 'user_location' => array( 'type' => 'approximate', 'country' => 'GB' ) ) ),
+                ) ),
+            ) );
+            if ( is_wp_error( $response ) ) throw new Exception( $response->get_error_message() );
+            $code = wp_remote_retrieve_response_code( $response );
+            $body = json_decode( wp_remote_retrieve_body( $response ), true );
+            if ( $code < 200 || $code >= 300 ) throw new Exception( $body['error']['message'] ?? ( 'Claude returned HTTP ' . $code ) );
+            $texts = array();
+            foreach ( (array) ( $body['content'] ?? array() ) as $block ) {
+                $t = (string) ( $block['type'] ?? '' );
+                if ( $t === 'server_tool_use' || $t === 'web_search_tool_result' ) { $texts = array(); continue; } // keep only the answer written after the last search
+                if ( $t === 'text' && isset( $block['text'] ) ) $texts[] = (string) $block['text'];
+            }
+            if ( ( $body['stop_reason'] ?? '' ) !== 'pause_turn' ) break;
+            $messages[] = array( 'role' => 'assistant', 'content' => $body['content'] ); // long web research: let Claude continue
+        }
+        return array( 'text' => implode( "\n", $texts ), 'id' => (string) ( $body['id'] ?? '' ), 'model' => (string) ( $body['model'] ?? self::claude_model() ), 'images' => $image_count );
+    }
+
     private static function attachment_ids( $item_id ) {
         $ids = get_post_meta( $item_id, '_sas_intake_attachment_ids', true );
         if ( ! is_array( $ids ) ) return array();
@@ -62,7 +127,10 @@ final class SAS_Intake_AI_Processor {
 
     private static function image_data_url( $attachment_id ) {
         $path = get_attached_file( $attachment_id );
-        if ( ! $path || ! is_readable( $path ) ) return null;
+        if ( ! $path || ! is_readable( $path ) ) { // file now lives on R2 only
+            $url = wp_get_attachment_image_url( $attachment_id, 'large' ) ?: wp_get_attachment_url( $attachment_id );
+            return ( $url && strpos( $url, 'https://' ) === 0 ) ? $url : null;
+        }
         $size = filesize( $path );
         if ( ! $size || $size > 12 * 1024 * 1024 ) return null;
         $mime = get_post_mime_type( $attachment_id );
@@ -124,14 +192,20 @@ final class SAS_Intake_AI_Processor {
         $item = get_post( $item_id );
         if ( ! $item || $item->post_type !== 'sas_intake_item' ) return new WP_Error( 'sas_ai_missing_item', 'Intake item not found.' );
         if ( ! $force && get_post_meta( $item_id, '_sas_ai_processing_lock', true ) ) return new WP_Error( 'sas_ai_busy', 'This item is already being processed.' );
+        $provider = self::provider();
+        if ( $provider === '' ) return new WP_Error( 'sas_ai_no_key', 'No Claude or OpenAI API key is configured.' );
         $key = self::key();
-        if ( $key === '' ) return new WP_Error( 'sas_ai_no_key', 'OpenAI API key is not configured.' );
 
         update_post_meta( $item_id, '_sas_ai_processing_lock', time() );
         update_post_meta( $item_id, '_sas_intake_status', 'ai_processing' );
         delete_post_meta( $item_id, '_sas_ai_last_error' );
 
         try {
+          if ( $provider === 'claude' ) {
+            $c = self::call_claude( $item );
+            $text = $c['text']; $image_count = $c['images'];
+            $body = array( 'id' => $c['id'], 'model' => $c['model'] );
+          } else {
             $content = array( array( 'type' => 'input_text', 'text' => self::prompt( $item ) ) );
             $image_count = 0;
             foreach ( array_slice( self::attachment_ids( $item_id ), 0, 6 ) as $attachment_id ) {
@@ -167,6 +241,7 @@ final class SAS_Intake_AI_Processor {
             }
 
             $text = self::extract_output_text( $body );
+          }
             $result = self::clean_json( $text );
             if ( ! is_array( $result ) ) throw new Exception( 'AI response did not contain valid JSON.' );
 
@@ -174,6 +249,7 @@ final class SAS_Intake_AI_Processor {
             update_post_meta( $item_id, '_sas_ai_processed_at', current_time( 'mysql' ) );
             update_post_meta( $item_id, '_sas_ai_response_id', sanitize_text_field( $body['id'] ?? '' ) );
             update_post_meta( $item_id, '_sas_ai_model_used', sanitize_text_field( $body['model'] ?? self::model() ) );
+            update_post_meta( $item_id, '_sas_ai_provider_used', $provider );
             update_post_meta( $item_id, '_sas_ai_image_count', $image_count );
             update_post_meta( $item_id, '_sas_intake_status', 'ai_ready' );
 
