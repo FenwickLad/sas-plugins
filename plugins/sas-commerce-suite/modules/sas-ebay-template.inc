@@ -1,0 +1,178 @@
+<?php
+/**
+ * SAS eBay listing template.
+ * Builds the branded SAS HTML description (same design as the live SAS listings) for products created
+ * through SAS Intake, adds it to the eBay inventory item and offer, and turns on Best Offer.
+ */
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class SAS_Ebay_Template {
+    const LOGO = 'https://i.postimg.cc/jdj9RK2b/specialist-auction-services-logo.jpg';
+    const NAVY = '#0b1f5e';
+
+    public static function init(): void {
+        add_filter('http_request_args', array(__CLASS__, 'filter_request'), 30, 2);
+        add_action('admin_post_sas_ebay_template_preview', array(__CLASS__, 'preview'));
+        add_action('admin_post_sas_ebay_refresh_drafts', array(__CLASS__, 'admin_refresh'));
+        add_action('sas_ebay_refresh_draft', array(__CLASS__, 'refresh_one'), 10, 1);
+        add_action('admin_notices', array(__CLASS__, 'review_queue_bar'));
+    }
+
+    public static function review_queue_bar(): void {
+        if (($_GET['page'] ?? '') !== 'sas-ebay-review-queue' || !current_user_can('manage_woocommerce')) return;
+        echo '<div class="notice notice-info"><p><strong>SAS eBay template:</strong> intake items are sent to eBay with the SAS branded description and Best Offer on. '
+            . '<a class="button button-primary" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=sas_ebay_refresh_drafts'), 'sas_ebay_refresh_drafts')) . '">Update all eBay drafts with the SAS template</a></p>';
+        if (isset($_GET['sas_tpl_queued'])) echo '<p>' . (int) $_GET['sas_tpl_queued'] . ' draft(s) queued. They update one every few seconds; nothing is published.</p>';
+        echo '</div>';
+    }
+
+    /* ---------- apply to eBay API calls ---------- */
+    public static function filter_request($args, $url) {
+        if (strpos((string) $url, '/sell/inventory/v1/') === false || empty($args['body']) || !is_string($args['body'])) return $args;
+        $method = strtoupper((string) ($args['method'] ?? 'GET'));
+        $body = json_decode($args['body'], true);
+        if (!is_array($body)) return $args;
+        $pid = 0;
+        if (preg_match('#/inventory_item/([^/?]+)$#', parse_url($url, PHP_URL_PATH), $m) && $method === 'PUT') {
+            $pid = self::product_for_sku(rawurldecode($m[1]));
+            if ($pid && self::applies($pid)) {
+                $body['product']['description'] = self::render($pid);
+                $args['body'] = wp_json_encode($body);
+            }
+        } elseif (preg_match('#/offer(/[^/]+)?$#', parse_url($url, PHP_URL_PATH)) && in_array($method, array('POST', 'PUT'), true)) {
+            $sku = (string) ($body['sku'] ?? '');
+            if ($sku === '' && preg_match('#/offer/([^/?]+)$#', parse_url($url, PHP_URL_PATH), $m)) {
+                $ids = get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => 1, 'fields' => 'ids', 'meta_key' => '_sas_ebay_offer_id', 'meta_value' => rawurldecode($m[1])));
+                $pid = $ids ? (int) $ids[0] : 0;
+            } else {
+                $pid = self::product_for_sku($sku);
+            }
+            if ($pid && self::applies($pid)) {
+                $body['listingDescription'] = self::render($pid);
+                $body['listingPolicies'] = is_array($body['listingPolicies'] ?? null) ? $body['listingPolicies'] : array();
+                $body['listingPolicies']['bestOfferTerms'] = array('bestOfferEnabled' => true);
+                $args['body'] = wp_json_encode($body);
+            }
+        }
+        return $args;
+    }
+
+    private static function product_for_sku(string $sku): int {
+        if ($sku === '') return 0;
+        $id = function_exists('wc_get_product_id_by_sku') ? (int) wc_get_product_id_by_sku($sku) : 0;
+        if (!$id && preg_match('/^SAS-(\d+)$/', $sku, $m)) $id = (int) $m[1];
+        return $id;
+    }
+
+    /** Only products that came through SAS Intake get the generated template; hand-made listings are left alone. */
+    private static function applies(int $pid): bool {
+        return (bool) get_post_meta($pid, '_sas_intake_item_id', true) && !get_post_meta($pid, '_sas_ebay_custom_description', true);
+    }
+
+    /* ---------- the template ---------- */
+    public static function render(int $pid): string {
+        $p = wc_get_product($pid);
+        if (!$p) return '';
+        $r = get_post_meta($pid, '_sas_ai_result', true);
+        $r = is_array($r) ? $r : array();
+        $ident = is_array($r['identification'] ?? null) ? $r['identification'] : array();
+        $listing = is_array($r['listing'] ?? null) ? $r['listing'] : array();
+        $specs = is_array($r['specifications'] ?? null) ? $r['specifications'] : array();
+        $e = function ($s) { return esc_html(wp_strip_all_tags((string) $s)); };
+
+        $cond_code = (string) get_post_meta($pid, '_sas_ebay_condition', true);
+        $cond_label = array('NEW' => 'New', 'LIKE_NEW' => 'Like New', 'NEW_OTHER' => 'New (Other)', 'USED_EXCELLENT' => 'Used – Excellent', 'USED_VERY_GOOD' => 'Used – Very Good', 'USED_GOOD' => 'Used – Good', 'USED_ACCEPTABLE' => 'Used – Acceptable', 'FOR_PARTS_OR_NOT_WORKING' => 'For Parts / Untested')[$cond_code] ?? 'Used';
+        $qty = max(1, (int) $p->get_stock_quantity());
+        $brand = trim((string) ($ident['brand'] ?? ''));
+        if ($brand === '' || preg_match('/unconfirmed|unknown|possibly|not visible|n\/a/i', $brand)) $brand = 'Unbranded';
+        $type = trim((string) ($ident['product_type'] ?? ''));
+        $model = trim((string) ($ident['model'] ?? ''));
+        $title = $p->get_name();
+        $subtitle = trim(wp_strip_all_tags((string) ($listing['short_description'] ?? $p->get_short_description())));
+        $summary = trim((string) ($listing['condition_summary'] ?? ''));
+        $full = (string) ($listing['full_description'] ?? $p->get_description());
+        $full = preg_replace('#<p><em>Draft created automatically.*?</p>#s', '', $full);
+        $paras = array_filter(array_map('trim', preg_split('/\n\s*\n|<\/p>\s*<p>|<br\s*\/?>\s*<br\s*\/?>/i', wp_strip_all_tags(str_replace(array('</p>', '<br>', '<br/>', '<br />'), "\n\n", $full)))));
+        $img = wp_get_attachment_url((int) $p->get_image_id());
+
+        $tile = function ($big, $small) use ($e) {
+            return '<td style="width:25%;background:#fff;border:1px solid #dde3ec;border-top:4px solid ' . self::NAVY . ';padding:17px;text-align:center;"><div style="font-size:' . (mb_strlen($big) > 12 ? '18' : '27') . 'px;font-weight:700;color:' . self::NAVY . ';">' . $e($big) . '</div><div style="font-size:12px;text-transform:uppercase;color:#667085;">' . $e($small) . '</div></td>';
+        };
+        $section = function ($t) { return '<div style="background:' . self::NAVY . ';color:#fff;padding:14px 30px;font-size:21px;font-weight:700;">' . esc_html($t) . '</div>'; };
+        $row = function ($k, $v) use ($e) { return '<tr><td style="padding:13px;background:#f3f5f9;border:1px solid #dfe4ec;font-weight:700;width:45%;">' . $e($k) . '</td><td style="padding:13px;border:1px solid #dfe4ec;">' . $e($v) . '</td></tr>'; };
+
+        $badge = mb_strtoupper($cond_label . ($qty > 1 ? ' • ' . $qty . ' Available' : ''));
+        $h = '<div style="max-width:1100px;margin:0 auto;background:#fff;box-shadow:0 0 0 1px #d9dee7;font-family:Arial,Helvetica,sans-serif;color:#172033;line-height:1.6;">';
+        $h .= '<div style="background:' . self::NAVY . ';padding:22px 28px;text-align:center;"><img src="' . esc_url(self::LOGO) . '" alt="SAS Specialist Auction Services" style="display:block;max-width:220px;width:100%;height:auto;margin:0 auto 12px;border:0;"><div style="color:#fff;font-size:13px;letter-spacing:2.2px;text-transform:uppercase;font-weight:700;">Specialist-Auction-Services.com</div><div style="color:#cbd5f0;font-size:13px;margin-top:4px;">Specialist • Commercial • Industrial • Bespoke Assets</div></div>';
+        $h .= '<div data-sas-vat-notice="1" style="background:#eef6ee;border:2px solid #2e7d32;color:#173d19;padding:14px 22px;margin:0;font-size:15px;line-height:1.55;text-align:center;"><strong style="font-size:16px;">PRICE INCLUDES VAT</strong><br>The price shown is the price you pay. No VAT is added at checkout.</div>';
+        $h .= '<div style="padding:34px 28px 26px;text-align:center;border-bottom:1px solid #dfe4ec;"><div style="display:inline-block;background:#edf2ff;color:' . self::NAVY . ';padding:7px 12px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:1px;margin-bottom:16px;">' . $e($badge) . '</div><h1 style="margin:0 auto;color:' . self::NAVY . ';font-size:34px;line-height:1.18;max-width:900px;">' . $e($title) . '</h1>' . ($subtitle ? '<p style="margin:15px auto 0;max-width:900px;font-size:18px;color:#4d5870;">' . $e($subtitle) . '</p>' : '') . '</div>';
+        $h .= '<div style="padding:24px 20px;background:#f7f8fb;"><table cellpadding="0" cellspacing="10" border="0" style="width:100%;border-collapse:separate;"><tr>'
+            . $tile($cond_label, 'Condition') . $tile((string) $qty, $qty > 1 ? 'Available' : 'Quantity') . $tile($brand, 'Brand') . $tile($model !== '' && mb_strlen($model) <= 18 ? $model : ($type !== '' ? (mb_strlen($type) > 18 ? 'See details' : $type) : 'See details'), $model !== '' && mb_strlen($model) <= 18 ? 'Model' : 'Type')
+            . '</tr></table></div>';
+        if ($type !== '' || $summary !== '') {
+            $h .= '<div style="padding:34px 30px 10px;"><div style="background:' . self::NAVY . ';color:#fff;padding:22px 24px;">' . ($type ? '<div style="font-size:21px;font-weight:700;margin-bottom:7px;">' . $e(ucfirst($type)) . '</div>' : '') . ($summary ? '<div style="font-size:15px;color:#e8ecf7;">' . $e($summary) . '</div>' : '') . '</div></div>';
+        }
+        if ($paras) {
+            $h .= '<div style="padding:10px 30px 30px;">';
+            foreach (array_slice($paras, 0, 8) as $para) $h .= '<p>' . $e($para) . '</p>';
+            $h .= '</div>';
+        }
+        $rows = '';
+        if ($brand !== 'Unbranded') $rows .= $row('Brand', $brand);
+        if ($model !== '') $rows .= $row('Model', $model);
+        if (!empty($ident['mpn_reference'])) $rows .= $row('Part / reference', $ident['mpn_reference']);
+        foreach ($specs as $s) {
+            if (!is_array($s) || empty($s['name']) || !isset($s['value']) || $s['value'] === '' || ($s['certainty'] ?? '') === 'needs_review') continue;
+            $rows .= $row($s['name'], $s['value']);
+        }
+        $rows .= $row('Condition', $cond_label);
+        $rows .= $row('Quantity available', (string) $qty);
+        $h .= $section('Key Details') . '<div style="padding:25px 30px 30px;"><table cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">' . $rows . '</table></div>';
+        if ($img && strpos($img, 'https://') === 0) {
+            $h .= $section('Product Image') . '<div style="padding:25px 30px 30px;text-align:center;"><img src="' . esc_url($img) . '" alt="' . esc_attr($title) . '" style="max-width:100%;height:auto;margin:0 auto;"></div>';
+        }
+        $h .= $section('Collection / Delivery') . '<div style="padding:25px 30px 30px;"><p>Dispatched from Chester-le-Street, County Durham (DH2 2RH) by tracked courier at the postage cost shown.</p><p>Collection from Chester-le-Street DH2 2RH is available by prior appointment only. Please message us to arrange.</p></div>';
+        $important = $cond_code === 'FOR_PARTS_OR_NOT_WORKING'
+            ? 'This item is untested and is sold for parts or repair, with no guarantee that it works. Please review the photos carefully. The buyer is responsible for confirming size, compatibility and fitment before purchase.'
+            : 'Please review all photos carefully. The buyer is responsible for confirming size, compatibility and fitment before purchase. Please contact us through eBay Messages if you require any additional information.';
+        $h .= '<div style="background:#f5f7fb;padding:24px 30px;border-top:1px solid #dfe4ec;border-bottom:1px solid #dfe4ec;"><div style="font-size:20px;color:' . self::NAVY . ';font-weight:700;margin-bottom:8px;">Important Information</div><div style="font-size:14px;color:#4d5870;">' . esc_html($important) . '</div></div>';
+        $h .= '<div style="background:#071747;color:#fff;padding:30px;text-align:center;"><div style="font-size:26px;font-weight:700;margin-bottom:8px;">Questions Welcome</div><div style="max-width:820px;margin:0 auto;color:#d7def2;font-size:15px;">Please contact us through eBay Messages. Sensible offers considered.</div></div>';
+        $h .= '<div style="background:' . self::NAVY . ';color:#cdd5ed;padding:14px 20px;text-align:center;font-size:12px;">Specialist Auction Services • Specialist, Commercial &amp; Industrial Assets</div></div>';
+        return $h;
+    }
+
+    /* ---------- admin: preview + bulk refresh ---------- */
+    public static function preview(): void {
+        $pid = absint($_GET['product_id'] ?? 0);
+        if (!$pid || !current_user_can('edit_post', $pid)) wp_die('Not allowed.');
+        nocache_headers();
+        echo '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>eBay preview</title></head><body style="margin:0;padding:20px;background:#eef1f6">' . self::render($pid) . '</body></html>';
+        exit;
+    }
+
+    public static function admin_refresh(): void {
+        if (!current_user_can('manage_woocommerce')) wp_die('Not allowed.');
+        check_admin_referer('sas_ebay_refresh_drafts');
+        $ids = get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => 300, 'fields' => 'ids',
+            'meta_query' => array(array('key' => '_sas_intake_item_id', 'compare' => 'EXISTS'), array('key' => '_sas_ebay_offer_id', 'compare' => 'EXISTS'))));
+        $n = 0;
+        foreach ($ids as $pid) {
+            if (get_post_meta($pid, '_sas_ebay_status', true) === 'published') continue;
+            wp_schedule_single_event(time() + 3 + $n * 6, 'sas_ebay_refresh_draft', array((int) $pid));
+            update_post_meta($pid, '_sas_template_status', 'queued');
+            $n++;
+        }
+        wp_safe_redirect(add_query_arg(array('page' => 'sas-ebay-review-queue', 'sas_tpl_queued' => $n), admin_url('admin.php')));
+        exit;
+    }
+
+    public static function refresh_one($pid): void {
+        $pid = (int) $pid;
+        if (!class_exists('SAS_Ebay_Connector') || get_post_meta($pid, '_sas_ebay_status', true) === 'published') return;
+        $r = SAS_Ebay_Connector::create_or_update_draft($pid);
+        update_post_meta($pid, '_sas_template_status', is_wp_error($r) ? 'error: ' . $r->get_error_message() : 'applied ' . current_time('mysql'));
+    }
+}
+SAS_Ebay_Template::init();

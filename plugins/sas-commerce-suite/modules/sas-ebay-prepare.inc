@@ -255,6 +255,9 @@ final class SAS_Ebay_Prepare {
             if (!empty($log['done'])) $h .= '<br><small>' . esc_html(implode(' · ', $log['done'])) . '</small>';
             foreach ((array) ($log['warnings'] ?? array()) as $w) $h .= '<br><small style="color:#b06000">⚠ ' . esc_html($w) . '</small>';
         }
+        if (class_exists('SAS_Ebay_Template') && $status) {
+            $h .= '<br><a class="button button-small" style="margin-top:6px" target="_blank" href="' . esc_url(admin_url('admin-post.php?action=sas_ebay_template_preview&product_id=' . $product_id)) . '">Preview eBay listing</a>';
+        }
         if (!in_array($status, array('queued', 'running'), true) && get_post_meta($product_id, '_sas_ebay_status', true) !== 'published') {
             $h .= '<br><a class="button button-small" style="margin-top:6px" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=sas_ebay_prepare&product_id=' . $product_id), 'sas_ebay_prepare_' . $product_id)) . '">' . ($status ? 'Prepare again' : 'Prepare for eBay') . '</a>';
         }
