@@ -86,7 +86,7 @@ final class SAS_Ebay_Template {
         $cond_label = array('NEW' => 'New', 'LIKE_NEW' => 'Like New', 'NEW_OTHER' => 'New (Other)', 'USED_EXCELLENT' => 'Used – Excellent', 'USED_VERY_GOOD' => 'Used – Very Good', 'USED_GOOD' => 'Used – Good', 'USED_ACCEPTABLE' => 'Used – Acceptable', 'FOR_PARTS_OR_NOT_WORKING' => 'For Parts / Untested')[$cond_code] ?? 'Used';
         $qty = max(1, (int) $p->get_stock_quantity());
         $brand = trim((string) ($ident['brand'] ?? ''));
-        if ($brand === '' || preg_match('/unconfirmed|unknown|possibly|not visible|n\/a/i', $brand)) $brand = 'Unbranded';
+        if ($brand === '' || preg_match('/unconfirmed|unknown|possibly|not visible|no brand|unbranded|n\/a/i', $brand)) $brand = 'Unbranded';
         $type = trim((string) ($ident['product_type'] ?? ''));
         $model = trim((string) ($ident['model'] ?? ''));
         $title = $p->get_name();
@@ -120,15 +120,24 @@ final class SAS_Ebay_Template {
             $h .= '</div>';
         }
         $rows = '';
-        if ($brand !== 'Unbranded') $rows .= $row('Brand', $brand);
-        if ($model !== '') $rows .= $row('Model', $model);
-        if (!empty($ident['mpn_reference'])) $rows .= $row('Part / reference', $ident['mpn_reference']);
-        foreach ($specs as $s) {
-            if (!is_array($s) || empty($s['name']) || !isset($s['value']) || $s['value'] === '' || ($s['certainty'] ?? '') === 'needs_review') continue;
-            $rows .= $row($s['name'], $s['value']);
+        $seen = array();
+        $add = function ($k, $v) use (&$rows, &$seen, $row) {
+            $key = mb_strtolower(trim((string) $k));
+            $val = mb_strtolower(trim((string) $v));
+            if ($key === '' || $val === '' || isset($seen['k:' . $key]) || ($key !== 'model' && isset($seen['v:' . $val]) && in_array($key, array('part / reference', 'mpn'), true))) return;
+            $seen['k:' . $key] = 1; $seen['v:' . $val] = 1;
+            $rows .= $row($k, $v);
+        };
+        $add('Brand', $brand);
+        if ($model !== '') $add('Model', $model);
+        if (!empty($ident['mpn_reference'])) $add('Part / reference', $ident['mpn_reference']);
+        foreach ($specs as $sp) {
+            if (!is_array($sp) || empty($sp['name']) || !isset($sp['value']) || $sp['value'] === '' || ($sp['certainty'] ?? '') === 'needs_review') continue;
+            if (preg_match('/^(condition|brand)$/i', trim($sp['name']))) continue;
+            $add($sp['name'], $sp['value']);
         }
-        $rows .= $row('Condition', $cond_label);
-        $rows .= $row('Quantity available', (string) $qty);
+        $add('Condition', $cond_label);
+        $add('Quantity available', (string) $qty);
         $h .= $section('Key Details') . '<div style="padding:25px 30px 30px;"><table cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">' . $rows . '</table></div>';
         if ($img && strpos($img, 'https://') === 0) {
             $h .= $section('Product Image') . '<div style="padding:25px 30px 30px;text-align:center;"><img src="' . esc_url($img) . '" alt="' . esc_attr($title) . '" style="max-width:100%;height:auto;margin:0 auto;"></div>';
