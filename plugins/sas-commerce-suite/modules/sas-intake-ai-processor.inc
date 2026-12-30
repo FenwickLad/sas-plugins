@@ -149,7 +149,8 @@ final class SAS_Intake_AI_Processor {
             . "Operator title hint: " . $item->post_title . "\n"
             . "Operator notes: " . $item->post_content . "\n"
             . "Condition note: " . $condition . "\n"
-            . "Preferred sale type: " . $sale_type . "\n\n"
+            . "Preferred sale type: " . $sale_type . "\n"
+            . "Quantity available: " . max( 1, (int) get_post_meta( $item->ID, '_sas_intake_quantity', true ) ) . " (all prices are per single unit)\n\n"
             . "Return ONLY valid JSON, with this exact top-level structure:\n"
             . '{"identification":{"product_type":"","brand":"","model":"","mpn_reference":"","serial_number":"","year_build_date":"","confidence":0,"confidence_reason":""},'
             . '"listing":{"title":"","short_description":"","full_description":"","condition_summary":"","keywords":[]},'

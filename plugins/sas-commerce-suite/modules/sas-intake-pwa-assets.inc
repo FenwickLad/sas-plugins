@@ -34,7 +34,7 @@ add_action( 'template_redirect', function () {
         nocache_headers();
         header( 'Content-Type: application/javascript; charset=UTF-8' );
         echo <<<'JS'
-const CACHE='sas-intake-v1';
+const CACHE='sas-intake-v2';
 const APP='/intake/';
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(c=>c.addAll([APP])));self.skipWaiting();});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))));self.clients.claim();});

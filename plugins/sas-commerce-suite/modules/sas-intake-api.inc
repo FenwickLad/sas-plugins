@@ -228,6 +228,7 @@ final class SAS_Intake_API {
         $condition = isset( $data['condition'] ) ? sanitize_text_field( $data['condition'] ) : '';
         $location = isset( $data['location'] ) ? sanitize_text_field( $data['location'] ) : 'Stella Gill Industrial Estate, Chester-le-Street DH2 2RH';
         $sale_type = isset( $data['sale_type'] ) ? sanitize_key( $data['sale_type'] ) : 'buy_it_now';
+        $quantity = isset( $data['quantity'] ) ? min( 9999, max( 1, absint( $data['quantity'] ) ) ) : 1;
         $attachment_ids = self::sanitise_attachment_ids( $data['attachment_ids'] ?? array() );
 
         if ( $notes === '' && $title_hint === '' && empty( $attachment_ids ) ) {
@@ -248,6 +249,7 @@ final class SAS_Intake_API {
         update_post_meta( $item_id, '_sas_intake_condition', $condition );
         update_post_meta( $item_id, '_sas_intake_location', $location );
         update_post_meta( $item_id, '_sas_intake_sale_type', $sale_type );
+        update_post_meta( $item_id, '_sas_intake_quantity', $quantity );
         update_post_meta( $item_id, '_sas_intake_attachment_ids', $attachment_ids );
         update_post_meta( $item_id, '_sas_intake_source', 'mobile_api' );
         update_post_meta( $item_id, '_sas_intake_captured_at', current_time( 'mysql' ) );
@@ -307,8 +309,10 @@ final class SAS_Intake_API {
         update_post_meta( $product_id, '_sas_intake_item_id', $item_id );
         update_post_meta( $product_id, '_sas_intake_review_required', 1 );
         update_post_meta( $product_id, '_sas_sale_type_preference', $sale_type );
+        $qty = max( 1, absint( get_post_meta( $item_id, '_sas_intake_quantity', true ) ) ?: 1 );
         update_post_meta( $product_id, '_stock_status', 'instock' );
-        update_post_meta( $product_id, '_manage_stock', 'no' );
+        update_post_meta( $product_id, '_manage_stock', 'yes' ); // track stock so each sale (site or eBay) counts down
+        update_post_meta( $product_id, '_stock', $qty );
 
         if ( ! empty( $attachments ) ) {
             set_post_thumbnail( $product_id, $attachments[0] );
@@ -455,7 +459,7 @@ final class SAS_Intake_API {
         <style>.sas-intake-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px}.sas-intake-card{background:#fff;border:1px solid #dbe2ee;border-radius:12px;padding:18px;box-shadow:0 8px 24px rgba(7,23,71,.06)}.sas-intake-card img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#f3f6fb}.sas-intake-card h2{font-size:18px;margin:12px 0 6px}.sas-intake-meta{font-size:13px;color:#475467;line-height:1.7}</style>
         <?php if ( !$items ) : ?><div class="notice notice-info"><p>No intake items captured today.</p></div><?php else : ?><div class="sas-intake-grid">
         <?php foreach($items as $item): $first=$item['images'][0]['url']??''; ?>
-            <article class="sas-intake-card"><?php if($first): ?><img src="<?php echo esc_url($first); ?>" alt=""><?php endif; ?><h2><?php echo esc_html($item['title']); ?></h2><div class="sas-intake-meta">Mode: <?php echo esc_html($item['mode']); ?><br>Status: <?php echo esc_html($item['status']); ?><br><?php if(!empty($item['product_id'])): ?>Product: <a href="<?php echo esc_url(get_edit_post_link($item['product_id'],'raw')); ?>">#<?php echo esc_html($item['product_id']); ?></a><?php endif; ?></div><?php if ( class_exists( 'SAS_Intake_AI_Processor' ) ) echo SAS_Intake_AI_Processor::pricing_panel( (int) $item['item_id'], (int) ( $item['product_id'] ?? 0 ) ); ?></article>
+            <article class="sas-intake-card"><?php if($first): ?><img src="<?php echo esc_url($first); ?>" alt=""><?php endif; ?><h2><?php echo esc_html($item['title']); ?></h2><div class="sas-intake-meta">Mode: <?php echo esc_html($item['mode']); ?><br>Quantity: <?php echo (int) ( get_post_meta( (int) $item['item_id'], '_sas_intake_quantity', true ) ?: 1 ); ?><br>Status: <?php echo esc_html($item['status']); ?><br><?php if(!empty($item['product_id'])): ?>Product: <a href="<?php echo esc_url(get_edit_post_link($item['product_id'],'raw')); ?>">#<?php echo esc_html($item['product_id']); ?></a><?php endif; ?></div><?php if ( class_exists( 'SAS_Intake_AI_Processor' ) ) echo SAS_Intake_AI_Processor::pricing_panel( (int) $item['item_id'], (int) ( $item['product_id'] ?? 0 ) ); ?></article>
         <?php endforeach; ?></div><?php endif; ?></div>
         <?php
     }
