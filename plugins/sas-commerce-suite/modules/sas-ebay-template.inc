@@ -26,6 +26,13 @@ final class SAS_Ebay_Template {
         echo '<div class="notice notice-info"><p><strong>SAS eBay template:</strong> intake items are sent to eBay with the SAS branded description and Best Offer on (offers more than 10% below the price are declined automatically). '
             . '<a class="button button-primary" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=sas_ebay_refresh_drafts'), 'sas_ebay_refresh_drafts')) . '">Update all eBay drafts with the SAS template</a></p>';
         if (isset($_GET['sas_tpl_queued'])) echo '<p>' . (int) $_GET['sas_tpl_queued'] . ' draft(s) queued. They update one every few seconds; nothing is published.</p>';
+        $all = get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => 300, 'fields' => 'ids', 'meta_key' => '_sas_template_status'));
+        $ok = 0; $queued = 0; $errs = array();
+        foreach ($all as $pid) {
+            $st = (string) get_post_meta($pid, '_sas_template_status', true);
+            if (strpos($st, 'applied') === 0) $ok++; elseif ($st === 'queued') $queued++; else $errs[] = '#' . $pid . ': ' . esc_html(substr($st, 7));
+        }
+        if ($all) echo '<p>Template status: ' . $ok . ' updated' . ($queued ? ', ' . $queued . ' waiting' : '') . ($errs ? ', <strong>' . count($errs) . ' failed</strong>' : '') . '.</p>' . ($errs ? '<ul style="margin-left:18px;list-style:disc"><li>' . implode('</li><li>', array_slice($errs, 0, 20)) . '</li></ul>' : '');
         echo '</div>';
     }
 
