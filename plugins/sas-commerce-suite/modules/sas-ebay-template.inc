@@ -11,6 +11,7 @@ if (!defined('ABSPATH')) {
 final class SAS_Ebay_Template {
     const LOGO = 'https://i.postimg.cc/jdj9RK2b/specialist-auction-services-logo.jpg';
     const NAVY = '#0b1f5e';
+    const MAX_DISCOUNT = 10; // percent
 
     public static function init(): void {
         add_filter('http_request_args', array(__CLASS__, 'filter_request'), 30, 2);
@@ -22,7 +23,7 @@ final class SAS_Ebay_Template {
 
     public static function review_queue_bar(): void {
         if (($_GET['page'] ?? '') !== 'sas-ebay-review-queue' || !current_user_can('manage_woocommerce')) return;
-        echo '<div class="notice notice-info"><p><strong>SAS eBay template:</strong> intake items are sent to eBay with the SAS branded description and Best Offer on. '
+        echo '<div class="notice notice-info"><p><strong>SAS eBay template:</strong> intake items are sent to eBay with the SAS branded description and Best Offer on (offers more than 10% below the price are declined automatically). '
             . '<a class="button button-primary" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=sas_ebay_refresh_drafts'), 'sas_ebay_refresh_drafts')) . '">Update all eBay drafts with the SAS template</a></p>';
         if (isset($_GET['sas_tpl_queued'])) echo '<p>' . (int) $_GET['sas_tpl_queued'] . ' draft(s) queued. They update one every few seconds; nothing is published.</p>';
         echo '</div>';
@@ -52,7 +53,14 @@ final class SAS_Ebay_Template {
             if ($pid && self::applies($pid)) {
                 $body['listingDescription'] = self::render($pid);
                 $body['listingPolicies'] = is_array($body['listingPolicies'] ?? null) ? $body['listingPolicies'] : array();
-                $body['listingPolicies']['bestOfferTerms'] = array('bestOfferEnabled' => true);
+                $terms = array('bestOfferEnabled' => true);
+                $price = (float) ($body['pricingSummary']['price']['value'] ?? 0);
+                if ($price > 0) {
+                    // Max 10% off: offers below 90% of the price are declined automatically.
+                    $floor = ceil($price * (1 - self::MAX_DISCOUNT / 100) * 100) / 100;
+                    if ($floor > 0 && $floor < $price) $terms['autoDeclinePrice'] = array('value' => number_format($floor, 2, '.', ''), 'currency' => 'GBP');
+                }
+                $body['listingPolicies']['bestOfferTerms'] = $terms;
                 $args['body'] = wp_json_encode($body);
             }
         }
