@@ -19,6 +19,8 @@ final class SAS_Shipping_Finder {
     /* Settings fields: key => [label, secret?] */
     private static function fields(): array {
         return array(
+            'markup_pct'      => array('Markup on postage charged to customers (%)', false),
+            'ref_postcode'    => array('Reference delivery postcode for pricing listings', false),
             'from_postcode'   => array('Sender postcode', false),
             'from_town'       => array('Sender town', false),
             'p2g_id'          => array('Parcel2Go / Parcel Monkey: client ID', false),
@@ -38,6 +40,8 @@ final class SAS_Shipping_Finder {
         add_action('admin_post_sas_ship_finder_save', array(__CLASS__, 'save'));
         add_action('admin_footer', array(__CLASS__, 'queue_buttons'));
         add_action('add_meta_boxes', array(__CLASS__, 'order_box'));
+        add_action('add_meta_boxes', array(__CLASS__, 'product_box'), 22);
+        add_action('admin_post_sas_ship_set_postage', array(__CLASS__, 'set_postage'));
     }
 
     /* ---------- settings storage (secrets encrypted at rest) ---------- */
@@ -60,6 +64,8 @@ final class SAS_Shipping_Finder {
         if ($k === 'pb_url' && $v === '') return 'https://parcelbroker.co.uk/api/v2/lookup';
         if ($k === 'from_postcode' && $v === '') return 'DH2 2RH';
         if ($k === 'from_town' && $v === '') return 'Chester-le-Street';
+        if ($k === 'markup_pct' && $v === '') return '25';
+        if ($k === 'ref_postcode' && $v === '') return 'PL1 1AA'; // far end of mainland UK, so listing prices cover long-distance deliveries
         return !empty($f[$k][1]) ? self::dec($v) : $v;
     }
 
@@ -83,6 +89,9 @@ final class SAS_Shipping_Finder {
         add_submenu_page('woocommerce', 'Shipping Finder', 'Shipping Finder', 'manage_woocommerce', self::PAGE, array(__CLASS__, 'page'));
     }
 
+    public static function markup(): float { $m = (float) self::get('markup_pct'); return $m >= 0 && $m <= 500 ? $m : 25.0; }
+    public static function charge(?float $cost): ?float { return $cost === null ? null : ceil($cost * (1 + self::markup() / 100) * 100) / 100; }
+
     /* ---------- prefill from an eBay fulfilment order or a WooCommerce order ---------- */
     private static function prefill(): array {
         $d = array('postcode' => '', 'town' => '', 'country' => 'GB', 'weight' => '', 'length' => '', 'width' => '', 'height' => '', 'value' => '', 'label' => '', 'ref' => '');
@@ -104,6 +113,15 @@ final class SAS_Shipping_Finder {
                 }
                 $p = (array) get_post_meta($id, '_sas_ebay_pricing_summary', true);
                 $d['value'] = (string) ($p['priceSubtotal']['value'] ?? '');
+            }
+        } elseif (!empty($_GET['product'])) {
+            $pid = absint($_GET['product']);
+            if (get_post_type($pid) === 'product') {
+                $products[] = array($pid, 1);
+                $d['postcode'] = self::get('ref_postcode');
+                $d['label'] = 'Pricing eBay postage for: ' . get_the_title($pid);
+                $d['ref'] = 'product:' . $pid;
+                $p = wc_get_product($pid); if ($p) $d['value'] = (string) $p->get_price();
             }
         } elseif (!empty($_GET['order']) && function_exists('wc_get_order')) {
             $order = wc_get_order(absint($_GET['order']));
@@ -332,7 +350,7 @@ final class SAS_Shipping_Finder {
         $d = self::prefill();
         $type = sanitize_key($_GET['type'] ?? 'parcel');
         echo '<form method="get" style="background:#fff;border:1px solid #dcdcde;padding:16px;max-width:980px"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '">';
-        foreach (array('fulfil', 'order') as $k) if (!empty($_GET[$k])) echo '<input type="hidden" name="' . $k . '" value="' . esc_attr(absint($_GET[$k])) . '">';
+        foreach (array('fulfil', 'order', 'product') as $k) if (!empty($_GET[$k])) echo '<input type="hidden" name="' . $k . '" value="' . esc_attr(absint($_GET[$k])) . '">';
         if ($d['label']) echo '<p><strong>' . esc_html($d['label']) . '</strong></p>';
         $in = function ($name, $label, $val, $w = 110, $type = 'text') { return '<label style="display:inline-block;margin:0 12px 10px 0">' . esc_html($label) . '<br><input type="' . $type . '" step="any" name="' . $name . '" value="' . esc_attr($val) . '" style="width:' . $w . 'px"></label>'; };
         echo $in('postcode', 'Deliver to postcode', $d['postcode'], 120) . $in('town', 'Town', $d['town'], 150) . $in('country', 'Country (2 letters)', $d['country'], 80);
@@ -360,12 +378,20 @@ final class SAS_Shipping_Finder {
         }
         echo '</p>';
         if (!$rows) { echo '<div class="notice notice-warning inline"><p>No prices came back. Check the API keys in Settings, and the size and weight.</p></div></div>'; return; }
-        echo '<table class="widefat striped" style="max-width:1100px"><thead><tr><th></th><th>Price inc VAT</th><th>Ex VAT</th><th>Courier &amp; service</th><th>Via</th><th>Delivery</th><th>Hand-over</th></tr></thead><tbody>';
+        $pid = absint($_GET['product'] ?? 0);
+        $mk = rtrim(rtrim(number_format(self::markup(), 2), '0'), '.');
+        echo '<table class="widefat striped" style="max-width:1200px"><thead><tr><th></th><th>Cost inc VAT</th><th>Ex VAT</th><th>Charge customer (+' . esc_html($mk) . '%)</th><th>Courier &amp; service</th><th>Via</th><th>Delivery</th><th>Hand-over</th>' . ($pid ? '<th></th>' : '') . '</tr></thead><tbody>';
         foreach ($rows as $i => $r) {
             $f = function ($v) { return $v === null ? '—' : '£' . number_format((float) $v, 2); };
-            echo '<tr' . ($i === 0 ? ' style="background:#ecfdf3"' : '') . '><td>' . ($i === 0 ? '<strong style="color:#137333">Cheapest</strong>' : ($i + 1)) . '</td><td><strong>' . $f($r['inc']) . '</strong></td><td>' . $f($r['ex']) . '</td><td>' . esc_html(trim($r['carrier'] . ' – ' . $r['service'], ' –')) . '</td><td>' . esc_html($r['provider']) . '</td><td>' . esc_html($r['time']) . '</td><td>' . esc_html($r['how']) . '</td></tr>';
+            $charge = self::charge($r['inc'] ?? $r['ex']);
+            $btn = '';
+            if ($pid && $charge !== null) {
+                $u = wp_nonce_url(admin_url('admin-post.php?action=sas_ship_set_postage&product=' . $pid . '&charge=' . rawurlencode(number_format($charge, 2, '.', '')) . '&svc=' . rawurlencode(trim($r['carrier'] . ' ' . $r['service']))), 'sas_ship_set_postage_' . $pid);
+                $btn = '<td><a class="button button-small" href="' . esc_url($u) . '">Use as eBay postage</a></td>';
+            }
+            echo '<tr' . ($i === 0 ? ' style="background:#ecfdf3"' : '') . '><td>' . ($i === 0 ? '<strong style="color:#137333">Cheapest</strong>' : ($i + 1)) . '</td><td>' . $f($r['inc']) . '</td><td>' . $f($r['ex']) . '</td><td><strong>' . $f($charge) . '</strong></td><td>' . esc_html(trim($r['carrier'] . ' – ' . $r['service'], ' –')) . '</td><td>' . esc_html($r['provider']) . '</td><td>' . esc_html($r['time']) . '</td><td>' . esc_html($r['how']) . '</td>' . $btn . '</tr>';
         }
-        echo '</tbody></table><p class="description">Book the chosen service on that site, then add the carrier and tracking number to the order. Interparcel prices are shown ex VAT with 20% added where the service is VAT-able.</p></div>';
+        echo '</tbody></table><p class="description">"Charge customer" is the cost including VAT plus your ' . esc_html($mk) . '% picking and packing markup, rounded up to the penny. Change the markup in Settings. Book the chosen service on that site, then add the carrier and tracking number to the order. Interparcel prices are shown ex VAT with 20% added where the service is VAT-able.</p></div>';
     }
 
     private static function settings_page(): void {
@@ -411,6 +437,27 @@ final class SAS_Shipping_Finder {
         });
         </script>
         <?php
+    }
+
+    public static function product_box(): void {
+        add_meta_box('sas-ship-price', 'Price eBay Postage', function ($post) {
+            echo '<p><a class="button" style="width:100%;text-align:center" href="' . esc_url(admin_url('admin.php?page=' . self::PAGE . '&go=1&product=' . (int) $post->ID)) . '">Price postage for this item</a></p><p class="description">Quotes this item\'s packed weight and size (Shipping tab) and sets the chosen service\'s price + ' . esc_html(rtrim(rtrim(number_format(self::markup(), 2), '0'), '.')) . '% as its eBay postage charge.</p>';
+        }, 'product', 'side', 'high');
+    }
+
+    public static function set_postage(): void {
+        $pid = absint($_GET['product'] ?? 0);
+        if (!$pid || !current_user_can('edit_post', $pid)) wp_die('Not allowed.');
+        check_admin_referer('sas_ship_set_postage_' . $pid);
+        $charge = round((float) ($_GET['charge'] ?? 0), 2);
+        if ($charge <= 0) wp_die('Invalid price.');
+        update_post_meta($pid, '_sas_ebay_shipping_mode', 'set_per_item');
+        update_post_meta($pid, '_sas_ebay_shipping_cost', number_format($charge, 2, '.', ''));
+        delete_post_meta($pid, '_sas_ebay_additional_shipping_cost');
+        update_post_meta($pid, '_sas_ebay_shipping_priced_with', sanitize_text_field(wp_unslash($_GET['svc'] ?? '')) . ' (' . current_time('mysql') . ')');
+        update_option('sas_ebay_admin_notice', array('message' => 'eBay postage set to £' . number_format($charge, 2) . ' (' . sanitize_text_field(wp_unslash($_GET['svc'] ?? '')) . ' + ' . self::markup() . '%). If the item is already on eBay, click Update Live eBay Listing to apply it there.', 'type' => 'success', 'time' => time()), false);
+        wp_safe_redirect(get_edit_post_link($pid, 'raw'));
+        exit;
     }
 
     public static function order_box(): void {
