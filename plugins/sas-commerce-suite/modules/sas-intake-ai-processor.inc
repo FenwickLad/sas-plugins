@@ -288,6 +288,7 @@ final class SAS_Intake_AI_Processor {
         if ( isset( $pricing['recommended_sas'] ) && is_numeric( $pricing['recommended_sas'] ) ) update_post_meta( $product_id, '_sas_suggested_price', (string) $pricing['recommended_sas'] );
         if ( isset( $pricing['recommended_ebay'] ) && is_numeric( $pricing['recommended_ebay'] ) ) update_post_meta( $product_id, '_sas_suggested_ebay_price', (string) $pricing['recommended_ebay'] );
         self::apply_prices( $product_id, $pricing, false );
+        if ( class_exists( 'SAS_Ebay_Prepare' ) && get_post_meta( $product_id, '_sas_ebay_status', true ) !== 'published' ) SAS_Ebay_Prepare::schedule( $product_id, 15 );
         if ( ! empty( $ident['brand'] ) ) update_post_meta( $product_id, '_sas_ai_brand', sanitize_text_field( $ident['brand'] ) );
         if ( ! empty( $ident['model'] ) ) update_post_meta( $product_id, '_sas_ai_model', sanitize_text_field( $ident['model'] ) );
         if ( ! empty( $ident['mpn_reference'] ) ) update_post_meta( $product_id, '_sas_ai_mpn', sanitize_text_field( $ident['mpn_reference'] ) );
@@ -328,7 +329,11 @@ final class SAS_Intake_AI_Processor {
     /** Short pricing panel for the Intake Queue cards. */
     public static function pricing_panel( $item_id, $product_id ) {
         $result = get_post_meta( $item_id, '_sas_ai_result', true );
-        if ( ! is_array( $result ) ) return '';
+        if ( ! is_array( $result ) ) {
+            $st = (string) get_post_meta( $item_id, '_sas_intake_status', true );
+            if ( in_array( $st, array( 'ai_queued', 'ai_processing' ), true ) ) return '';
+            return '<div style="margin-top:10px"><a class="button button-small" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=sas_intake_ai_process&item_id=' . $item_id ), 'sas_intake_ai_process_' . $item_id ) ) . '">Research now</a></div>';
+        }
         $p = is_array( $result['pricing'] ?? null ) ? $result['pricing'] : array();
         $f = function ( $v ) { return is_numeric( $v ) ? '£' . number_format( (float) $v, 2 ) : '—'; };
         $h = '<div style="margin-top:10px;padding:10px;border-radius:8px;background:#f5f8ff;border:1px solid #dbe2ee">';
