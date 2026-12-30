@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SAS Commerce Suite
  * Description: The SAS eBay auto lister, intake app, fulfilment queue, stock and price safety, AI settings, alerts, Postmark email and site styling, moved from must-use files so they update through GitHub.
- * Version: 1.1.0
+ * Version: 1.1.1
  * Author: Specialist Auction Services
  * Requires PHP: 8.0
  */
@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SAS_SUITE_VERSION', '1.1.0');
+define('SAS_SUITE_VERSION', '1.1.1');
 
 /*
  * Modules, loaded in the same alphabetical order they had as must-use files.
@@ -69,7 +69,7 @@ foreach (sas_suite_modules() as $sas_suite_file) {
     if (defined('WPMU_PLUGIN_DIR') && file_exists(WPMU_PLUGIN_DIR . '/' . $sas_suite_file)) {
         continue;
     }
-    require_once __DIR__ . '/modules/' . $sas_suite_file;
+    require_once __DIR__ . '/modules/' . substr($sas_suite_file, 0, -4) . '.inc'; // .inc so WordPress never mistakes a module for a plugin
 }
 unset($sas_suite_file);
 
@@ -79,7 +79,7 @@ add_action('admin_init', function () {
     }
     $pending = array();
     foreach (sas_suite_modules() as $f) {
-        if (file_exists(WPMU_PLUGIN_DIR . '/' . $f)) $pending[$f] = hash_file('sha256', __DIR__ . '/modules/' . $f);
+        if (file_exists(WPMU_PLUGIN_DIR . '/' . $f)) $pending[$f] = hash_file('sha256', __DIR__ . '/modules/' . substr($f, 0, -4) . '.inc');
     }
     foreach (sas_suite_obsolete() as $f => $sha) {
         if (file_exists(WPMU_PLUGIN_DIR . '/' . $f)) $pending[$f] = $sha;
