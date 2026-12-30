@@ -38,8 +38,12 @@ final class SAS_Ebay_Template {
         $pid = 0;
         if (preg_match('#/inventory_item/([^/?]+)$#', parse_url($url, PHP_URL_PATH), $m) && $method === 'PUT') {
             $pid = self::product_for_sku(rawurldecode($m[1]));
-            if ($pid && self::applies($pid)) {
-                $body['product']['description'] = self::render($pid);
+            // The inventory item description is capped at 4,000 characters by eBay; the branded template goes in the
+            // offer's listing description (which is what buyers see). Keep this one short and plain.
+            if ($pid && self::applies($pid) && isset($body['product']['description'])) {
+                $plain = trim(preg_replace('/\s+/', ' ', wp_strip_all_tags((string) $body['product']['description'])));
+                if ($plain === '') $plain = (string) ($body['product']['title'] ?? 'See listing description.');
+                $body['product']['description'] = mb_substr($plain, 0, 3900);
                 $args['body'] = wp_json_encode($body);
             }
         } elseif (preg_match('#/offer(/[^/]+)?$#', parse_url($url, PHP_URL_PATH)) && in_array($method, array('POST', 'PUT'), true)) {
