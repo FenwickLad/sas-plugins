@@ -15,6 +15,7 @@ final class SAS_Intake_AI_Processor {
         add_action( 'sas_intake_process_item', array( __CLASS__, 'cron_process' ), 10, 1 );
         add_action( 'admin_post_sas_intake_ai_process', array( __CLASS__, 'admin_process' ) );
         add_action( 'admin_post_sas_intake_apply_prices', array( __CLASS__, 'admin_apply_prices' ) );
+        add_action( 'admin_post_sas_intake_add_hint', array( __CLASS__, 'admin_add_hint' ) );
         add_action( 'add_meta_boxes_sas_intake_item', array( __CLASS__, 'intake_metabox' ) );
         add_action( 'add_meta_boxes_product', array( __CLASS__, 'product_metabox' ) );
         add_filter( 'cron_schedules', array( __CLASS__, 'cron_schedules' ) );
@@ -326,6 +327,42 @@ final class SAS_Intake_AI_Processor {
         exit;
     }
 
+    /** Add a correction or hint from the team, then research the item again (and re-prepare for eBay). */
+    public static function admin_add_hint() {
+        if ( ! current_user_can( 'manage_woocommerce' ) ) wp_die( 'Not allowed.' );
+        $id = absint( $_POST['item_id'] ?? 0 );
+        check_admin_referer( 'sas_intake_add_hint_' . $id );
+        $hint = sanitize_textarea_field( wp_unslash( $_POST['hint'] ?? '' ) );
+        $item = get_post( $id );
+        if ( $item && $item->post_type === 'sas_intake_item' && $hint !== '' ) {
+            wp_update_post( array( 'ID' => $id, 'post_content' => trim( $item->post_content . "\n\nCorrection from SAS team (trust this over the photos): " . $hint ) ) );
+            $pid = absint( get_post_meta( $id, '_sas_intake_product_id', true ) );
+            if ( $pid && get_post_meta( $pid, '_sas_ebay_status', true ) !== 'published' ) {
+                // Let the new identification choose a fresh category and specifics; replace AI-set prices, keep any the team typed.
+                delete_post_meta( $pid, '_sas_ebay_category_id' );
+                delete_post_meta( $pid, '_sas_ebay_category_name' );
+                delete_post_meta( $pid, '_sas_ebay_required_aspects' );
+                $p = wc_get_product( $pid );
+                if ( $p && ( get_post_meta( $pid, '_sas_price_source', true ) || $p->get_regular_price() === '' ) ) {
+                    $p->set_regular_price( '' ); $p->save();
+                    delete_post_meta( $pid, '_sas_ebay_price' );
+                }
+            }
+            update_post_meta( $id, '_sas_intake_status', 'ai_queued' );
+            wp_schedule_single_event( time() + 3, 'sas_intake_process_item', array( $id ) );
+        }
+        wp_safe_redirect( add_query_arg( array( 'page' => 'sas-intake-queue', 'sas_hint_added' => 1 ), admin_url( 'admin.php' ) ) );
+        exit;
+    }
+
+    public static function hint_form( $item_id ) {
+        return '<details style="margin-top:8px"><summary style="cursor:pointer;color:#2271b1">Wrong item? Tell the AI what it is</summary><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin-top:6px">'
+            . wp_nonce_field( 'sas_intake_add_hint_' . $item_id, '_wpnonce', true, false )
+            . '<input type="hidden" name="action" value="sas_intake_add_hint"><input type="hidden" name="item_id" value="' . (int) $item_id . '">'
+            . '<textarea name="hint" rows="3" style="width:100%" placeholder="e.g. Pair of static caravan corner steady legs, 24 inch, used. Similar: eBay 392336440206"></textarea>'
+            . '<button class="button button-small" type="submit">Research again with this</button></form></details>';
+    }
+
     /** Short pricing panel for the Intake Queue cards. */
     public static function pricing_panel( $item_id, $product_id ) {
         $result = get_post_meta( $item_id, '_sas_ai_result', true );
@@ -351,7 +388,7 @@ final class SAS_Intake_AI_Processor {
             }
         }
         $h .= ' <a class="button button-small" style="margin-top:6px" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=sas_intake_ai_process&item_id=' . $item_id ), 'sas_intake_ai_process_' . $item_id ) ) . '">Research again</a>';
-        return $h . '</div>';
+        return $h . self::hint_form( $item_id ) . '</div>';
     }
 
     public static function cron_process( $item_id ) { self::process( $item_id, false ); }
