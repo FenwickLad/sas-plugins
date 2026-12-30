@@ -1,0 +1,281 @@
+<?php
+/**
+ * Plugin Name: SAS Intake AI Processor
+ * Description: Automatically identifies, researches and enriches SAS intake items with OpenAI, then updates linked WooCommerce drafts for review.
+ * Version: 0.1.0
+ */
+if ( ! defined( 'ABSPATH' ) ) exit;
+
+final class SAS_Intake_AI_Processor {
+    const NS = 'sas-intake/v1';
+
+    public static function init() {
+        add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+        add_action( 'save_post_sas_intake_item', array( __CLASS__, 'queue_on_capture' ), 30, 3 );
+        add_action( 'sas_intake_process_item', array( __CLASS__, 'cron_process' ), 10, 1 );
+        add_action( 'admin_post_sas_intake_ai_process', array( __CLASS__, 'admin_process' ) );
+        add_action( 'add_meta_boxes_sas_intake_item', array( __CLASS__, 'intake_metabox' ) );
+        add_action( 'add_meta_boxes_product', array( __CLASS__, 'product_metabox' ) );
+        add_filter( 'cron_schedules', array( __CLASS__, 'cron_schedules' ) );
+    }
+
+    public static function cron_schedules( $schedules ) { return $schedules; }
+
+    public static function routes() {
+        register_rest_route( self::NS, '/items/(?P<id>\d+)/process', array(
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => array( __CLASS__, 'rest_process' ),
+            'permission_callback' => function( WP_REST_Request $request ) {
+                if ( class_exists( 'SAS_Intake_API' ) ) return SAS_Intake_API::permission( $request );
+                return current_user_can( 'manage_woocommerce' );
+            },
+        ) );
+        register_rest_route( self::NS, '/items/(?P<id>\d+)/ai-result', array(
+            'methods' => WP_REST_Server::READABLE,
+            'callback' => array( __CLASS__, 'rest_result' ),
+            'permission_callback' => function( WP_REST_Request $request ) {
+                if ( class_exists( 'SAS_Intake_API' ) ) return SAS_Intake_API::permission( $request );
+                return current_user_can( 'manage_woocommerce' );
+            },
+        ) );
+    }
+
+    public static function queue_on_capture( $post_id, $post, $update ) {
+        if ( wp_is_post_revision( $post_id ) || $post->post_status !== 'publish' ) return;
+        if ( get_post_meta( $post_id, '_sas_ai_auto_queue_done', true ) ) return;
+        update_post_meta( $post_id, '_sas_ai_auto_queue_done', 1 );
+        update_post_meta( $post_id, '_sas_intake_status', 'ai_queued' );
+        wp_schedule_single_event( time() + 8, 'sas_intake_process_item', array( $post_id ) );
+    }
+
+    private static function key() { return trim( (string) get_option( 'sas_openai_api_key', '' ) ); }
+    private static function model() {
+        $m = trim( (string) get_option( 'sas_openai_model', 'gpt-5.6' ) );
+        return $m ?: 'gpt-5.6';
+    }
+
+    private static function attachment_ids( $item_id ) {
+        $ids = get_post_meta( $item_id, '_sas_intake_attachment_ids', true );
+        if ( ! is_array( $ids ) ) return array();
+        return array_values( array_filter( array_map( 'absint', $ids ) ) );
+    }
+
+    private static function image_data_url( $attachment_id ) {
+        $path = get_attached_file( $attachment_id );
+        if ( ! $path || ! is_readable( $path ) ) return null;
+        $size = filesize( $path );
+        if ( ! $size || $size > 12 * 1024 * 1024 ) return null;
+        $mime = get_post_mime_type( $attachment_id );
+        if ( ! in_array( $mime, array( 'image/jpeg', 'image/png', 'image/webp', 'image/gif' ), true ) ) return null;
+        $data = file_get_contents( $path );
+        if ( $data === false ) return null;
+        return 'data:' . $mime . ';base64,' . base64_encode( $data );
+    }
+
+    private static function prompt( $item ) {
+        $condition = (string) get_post_meta( $item->ID, '_sas_intake_condition', true );
+        $sale_type = (string) get_post_meta( $item->ID, '_sas_intake_sale_type', true );
+        return "You are the stock identification and catalogue assistant for Specialist Auction Services in the UK.\n\n"
+            . "Analyse the supplied item photos and operator notes. Identify the physical item as accurately as the evidence allows. Use web research when useful to verify manufacturer specifications and establish indicative current UK market pricing. Do not invent serial numbers, dates, model numbers, specifications, or comparable sales. Distinguish visible/confirmed facts from inference.\n\n"
+            . "Operator title hint: " . $item->post_title . "\n"
+            . "Operator notes: " . $item->post_content . "\n"
+            . "Condition note: " . $condition . "\n"
+            . "Preferred sale type: " . $sale_type . "\n\n"
+            . "Return ONLY valid JSON, with this exact top-level structure:\n"
+            . '{"identification":{"product_type":"","brand":"","model":"","mpn_reference":"","serial_number":"","year_build_date":"","confidence":0,"confidence_reason":""},'
+            . '"listing":{"title":"","short_description":"","full_description":"","condition_summary":"","keywords":[]},'
+            . '"specifications":[{"name":"","value":"","certainty":"confirmed|inferred|needs_review"}],'
+            . '"pricing":{"currency":"GBP","low":null,"typical":null,"high":null,"recommended_sas":null,"recommended_ebay":null,"pricing_confidence":0,"pricing_notes":""},'
+            . '"comparables":[{"title":"","price":null,"currency":"GBP","source":"","url":"","status":"asking|sold|retail|unknown"}],'
+            . '"research_sources":[{"title":"","url":"","used_for":""}],'
+            . '"review":{"warnings":[],"questions":[]}}' . "\n\n"
+            . "Rules: confidence values are integers 0-100. Keep listing title under 80 characters where practical. UK English. Pricing is guidance only. Prefer sold/completed evidence when available; otherwise clearly label asking or retail prices. Never claim a comparable is sold unless the source establishes that. If pricing evidence is weak, leave price fields null or lower pricing confidence. Keep URLs only when actually found during research.";
+    }
+
+    private static function extract_output_text( $body ) {
+        if ( isset( $body['output_text'] ) && is_string( $body['output_text'] ) ) return $body['output_text'];
+        if ( ! empty( $body['output'] ) && is_array( $body['output'] ) ) {
+            foreach ( $body['output'] as $output ) {
+                if ( ( $output['type'] ?? '' ) !== 'message' || empty( $output['content'] ) ) continue;
+                foreach ( $output['content'] as $content ) {
+                    if ( ( $content['type'] ?? '' ) === 'output_text' && isset( $content['text'] ) ) return (string) $content['text'];
+                }
+            }
+        }
+        return '';
+    }
+
+    private static function clean_json( $text ) {
+        $text = trim( $text );
+        $text = preg_replace( '/^```(?:json)?\s*/i', '', $text );
+        $text = preg_replace( '/\s*```$/', '', $text );
+        $decoded = json_decode( $text, true );
+        if ( is_array( $decoded ) ) return $decoded;
+        $start = strpos( $text, '{' ); $end = strrpos( $text, '}' );
+        if ( $start !== false && $end !== false && $end > $start ) {
+            $decoded = json_decode( substr( $text, $start, $end - $start + 1 ), true );
+            if ( is_array( $decoded ) ) return $decoded;
+        }
+        return null;
+    }
+
+    public static function process( $item_id, $force = false ) {
+        $item_id = absint( $item_id );
+        $item = get_post( $item_id );
+        if ( ! $item || $item->post_type !== 'sas_intake_item' ) return new WP_Error( 'sas_ai_missing_item', 'Intake item not found.' );
+        if ( ! $force && get_post_meta( $item_id, '_sas_ai_processing_lock', true ) ) return new WP_Error( 'sas_ai_busy', 'This item is already being processed.' );
+        $key = self::key();
+        if ( $key === '' ) return new WP_Error( 'sas_ai_no_key', 'OpenAI API key is not configured.' );
+
+        update_post_meta( $item_id, '_sas_ai_processing_lock', time() );
+        update_post_meta( $item_id, '_sas_intake_status', 'ai_processing' );
+        delete_post_meta( $item_id, '_sas_ai_last_error' );
+
+        try {
+            $content = array( array( 'type' => 'input_text', 'text' => self::prompt( $item ) ) );
+            $image_count = 0;
+            foreach ( array_slice( self::attachment_ids( $item_id ), 0, 6 ) as $attachment_id ) {
+                $url = self::image_data_url( $attachment_id );
+                if ( ! $url ) continue;
+                $content[] = array( 'type' => 'input_image', 'image_url' => $url, 'detail' => 'high' );
+                $image_count++;
+            }
+
+            $payload = array(
+                'model' => self::model(),
+                'input' => array( array( 'role' => 'user', 'content' => $content ) ),
+                'tools' => array( array( 'type' => 'web_search' ) ),
+                'tool_choice' => 'auto',
+                'store' => false,
+            );
+
+            $response = wp_remote_post( 'https://api.openai.com/v1/responses', array(
+                'timeout' => 180,
+                'headers' => array(
+                    'Authorization' => 'Bearer ' . $key,
+                    'Content-Type' => 'application/json',
+                ),
+                'body' => wp_json_encode( $payload ),
+            ) );
+
+            if ( is_wp_error( $response ) ) throw new Exception( $response->get_error_message() );
+            $code = wp_remote_retrieve_response_code( $response );
+            $body = json_decode( wp_remote_retrieve_body( $response ), true );
+            if ( $code < 200 || $code >= 300 ) {
+                $msg = $body['error']['message'] ?? ( 'OpenAI returned HTTP ' . $code );
+                throw new Exception( $msg );
+            }
+
+            $text = self::extract_output_text( $body );
+            $result = self::clean_json( $text );
+            if ( ! is_array( $result ) ) throw new Exception( 'AI response did not contain valid JSON.' );
+
+            update_post_meta( $item_id, '_sas_ai_result', $result );
+            update_post_meta( $item_id, '_sas_ai_processed_at', current_time( 'mysql' ) );
+            update_post_meta( $item_id, '_sas_ai_response_id', sanitize_text_field( $body['id'] ?? '' ) );
+            update_post_meta( $item_id, '_sas_ai_model_used', sanitize_text_field( $body['model'] ?? self::model() ) );
+            update_post_meta( $item_id, '_sas_ai_image_count', $image_count );
+            update_post_meta( $item_id, '_sas_intake_status', 'ai_ready' );
+
+            self::apply_to_product( $item_id, $result );
+            return array( 'ok' => true, 'item_id' => $item_id, 'result' => $result );
+        } catch ( Throwable $e ) {
+            update_post_meta( $item_id, '_sas_intake_status', 'ai_error' );
+            update_post_meta( $item_id, '_sas_ai_last_error', $e->getMessage() );
+            return new WP_Error( 'sas_ai_processing_failed', $e->getMessage() );
+        } finally {
+            delete_post_meta( $item_id, '_sas_ai_processing_lock' );
+        }
+    }
+
+    private static function apply_to_product( $item_id, $result ) {
+        $product_id = absint( get_post_meta( $item_id, '_sas_intake_product_id', true ) );
+        if ( ! $product_id || get_post_type( $product_id ) !== 'product' ) return;
+        $listing = is_array( $result['listing'] ?? null ) ? $result['listing'] : array();
+        $pricing = is_array( $result['pricing'] ?? null ) ? $result['pricing'] : array();
+        $ident = is_array( $result['identification'] ?? null ) ? $result['identification'] : array();
+        $specs = is_array( $result['specifications'] ?? null ) ? $result['specifications'] : array();
+
+        $update = array( 'ID' => $product_id );
+        if ( ! empty( $listing['title'] ) ) $update['post_title'] = sanitize_text_field( $listing['title'] );
+        if ( ! empty( $listing['short_description'] ) ) $update['post_excerpt'] = wp_kses_post( $listing['short_description'] );
+        if ( ! empty( $listing['full_description'] ) ) $update['post_content'] = wp_kses_post( wpautop( $listing['full_description'] ) );
+        if ( count( $update ) > 1 ) wp_update_post( $update );
+
+        update_post_meta( $product_id, '_sas_ai_result', $result );
+        update_post_meta( $product_id, '_sas_ai_identification', $ident );
+        update_post_meta( $product_id, '_sas_ai_specs', $specs );
+        update_post_meta( $product_id, '_sas_ai_pricing', $pricing );
+        update_post_meta( $product_id, '_sas_ai_review_required', 1 );
+        if ( isset( $pricing['recommended_sas'] ) && is_numeric( $pricing['recommended_sas'] ) ) update_post_meta( $product_id, '_sas_suggested_price', (string) $pricing['recommended_sas'] );
+        if ( isset( $pricing['recommended_ebay'] ) && is_numeric( $pricing['recommended_ebay'] ) ) update_post_meta( $product_id, '_sas_suggested_ebay_price', (string) $pricing['recommended_ebay'] );
+        if ( ! empty( $ident['brand'] ) ) update_post_meta( $product_id, '_sas_ai_brand', sanitize_text_field( $ident['brand'] ) );
+        if ( ! empty( $ident['model'] ) ) update_post_meta( $product_id, '_sas_ai_model', sanitize_text_field( $ident['model'] ) );
+        if ( ! empty( $ident['mpn_reference'] ) ) update_post_meta( $product_id, '_sas_ai_mpn', sanitize_text_field( $ident['mpn_reference'] ) );
+    }
+
+    public static function cron_process( $item_id ) { self::process( $item_id, false ); }
+
+    public static function rest_process( WP_REST_Request $request ) {
+        $result = self::process( absint( $request['id'] ), true );
+        return is_wp_error( $result ) ? $result : rest_ensure_response( $result );
+    }
+
+    public static function rest_result( WP_REST_Request $request ) {
+        $id = absint( $request['id'] );
+        $post = get_post( $id );
+        if ( ! $post || $post->post_type !== 'sas_intake_item' ) return new WP_Error( 'sas_ai_missing_item', 'Intake item not found.', array( 'status' => 404 ) );
+        return rest_ensure_response( array(
+            'item_id' => $id,
+            'status' => get_post_meta( $id, '_sas_intake_status', true ),
+            'processed_at' => get_post_meta( $id, '_sas_ai_processed_at', true ),
+            'error' => get_post_meta( $id, '_sas_ai_last_error', true ),
+            'result' => get_post_meta( $id, '_sas_ai_result', true ),
+        ) );
+    }
+
+    public static function admin_process() {
+        if ( ! current_user_can( 'manage_woocommerce' ) ) wp_die( 'Not allowed.' );
+        $id = absint( $_GET['item_id'] ?? 0 );
+        check_admin_referer( 'sas_intake_ai_process_' . $id );
+        $r = self::process( $id, true );
+        $url = get_edit_post_link( $id, 'raw' );
+        $url = add_query_arg( is_wp_error( $r ) ? array( 'sas_ai_error' => rawurlencode( $r->get_error_message() ) ) : array( 'sas_ai_done' => 1 ), $url );
+        wp_safe_redirect( $url ); exit;
+    }
+
+    public static function intake_metabox() {
+        add_meta_box( 'sas-intake-ai-result', 'SAS AI Identification & Research', array( __CLASS__, 'render_intake_metabox' ), 'sas_intake_item', 'normal', 'high' );
+    }
+    public static function product_metabox() {
+        add_meta_box( 'sas-product-ai-result', 'SAS AI Intake Research', array( __CLASS__, 'render_product_metabox' ), 'product', 'normal', 'default' );
+    }
+
+    private static function render_result_html( $result ) {
+        if ( ! is_array( $result ) || empty( $result ) ) { echo '<p>No AI result yet.</p>'; return; }
+        $i=$result['identification']??array(); $p=$result['pricing']??array(); $r=$result['review']??array();
+        echo '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">';
+        foreach ( array('Product type'=>'product_type','Brand'=>'brand','Model'=>'model','Reference / MPN'=>'mpn_reference','Serial'=>'serial_number','Year / build date'=>'year_build_date','Confidence'=>'confidence') as $label=>$key ) {
+            $v=$i[$key]??''; if($key==='confidence'&&$v!=='')$v.='%'; echo '<div style="padding:10px;border:1px solid #dbe2ee;border-radius:8px"><strong>'.esc_html($label).'</strong><br>'.esc_html($v!==''?$v:'—').'</div>';
+        }
+        echo '</div>';
+        if ( is_array($p) && !empty($p) ) { echo '<h3>Suggested pricing</h3><p>'; foreach(array('Low'=>'low','Typical'=>'typical','High'=>'high','Recommended SAS'=>'recommended_sas','Recommended eBay'=>'recommended_ebay') as $label=>$key){$v=$p[$key]??null;echo '<strong>'.esc_html($label).':</strong> '.(is_numeric($v)?'£'.esc_html(number_format((float)$v,2)):'—').' &nbsp; ';} echo '</p>'; if(!empty($p['pricing_notes']))echo '<p>'.esc_html($p['pricing_notes']).'</p>'; }
+        if ( !empty($result['comparables']) && is_array($result['comparables']) ) { echo '<h3>Comparables</h3><ul>'; foreach(array_slice($result['comparables'],0,8) as $c){$title=$c['title']??'Comparable';$price=$c['price']??null;$url=$c['url']??'';echo '<li>'.($url?'<a target="_blank" rel="noopener" href="'.esc_url($url).'">'.esc_html($title).'</a>':esc_html($title)).(is_numeric($price)?' — £'.esc_html(number_format((float)$price,2)):'').(!empty($c['status'])?' ('.esc_html($c['status']).')':'').'</li>';} echo '</ul>'; }
+        if ( !empty($r['warnings']) ) echo '<p><strong>Warnings:</strong> '.esc_html(implode(' · ',(array)$r['warnings'])).'</p>';
+        if ( !empty($r['questions']) ) echo '<p><strong>Needs review:</strong> '.esc_html(implode(' · ',(array)$r['questions'])).'</p>';
+    }
+
+    public static function render_intake_metabox( $post ) {
+        $status = get_post_meta( $post->ID, '_sas_intake_status', true );
+        $error = get_post_meta( $post->ID, '_sas_ai_last_error', true );
+        echo '<p><strong>Status:</strong> '.esc_html($status ?: 'captured').'</p>';
+        if($error) echo '<div style="padding:10px;background:#fff1f0;color:#7a271a;border-left:4px solid #b42318">'.esc_html($error).'</div>';
+        self::render_result_html( get_post_meta( $post->ID, '_sas_ai_result', true ) );
+        $url=wp_nonce_url(admin_url('admin-post.php?action=sas_intake_ai_process&item_id='.$post->ID),'sas_intake_ai_process_'.$post->ID);
+        echo '<p><a class="button button-primary" href="'.esc_url($url).'">Run / Re-run AI Processing</a></p>';
+    }
+
+    public static function render_product_metabox( $post ) { self::render_result_html( get_post_meta( $post->ID, '_sas_ai_result', true ) ); }
+}
+
+SAS_Intake_AI_Processor::init();

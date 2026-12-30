@@ -15,3 +15,6 @@ Always bump the plugin's `Version:` header first, or the site will not offer an 
 
 ## Source layout
 The live site has four custom plugins: sas-ebay-listings-integration, sas-ebay-product-importer, sas-homepage-listings-fix and sas-woocommerce-theme. All four are in `plugins/` at the versions live on 16 Dec 2026 (listings integration 0.1.1, product importer 0.1.2, homepage listings fix 0.1.0, WooCommerce theme 0.1.3). The site is sometimes edited in place, so re-sync the source from the site before cutting a release.
+
+## SAS Commerce Suite
+`plugins/sas-commerce-suite/` holds the tools that used to be must-use files (eBay auto lister, intake app, fulfilment queue, stock/price safety, AI settings, alerts, Postmark, site styling), moved 30 Dec 2026. `modules/` keeps the original file names and load order. On first activation the suite removes each old must-use copy whose bytes match its own copy; a changed copy is left running and reported (Tools > Plugin Updates log, option `sas_suite_handover`).
