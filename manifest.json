@@ -1,9 +1,9 @@
 {
     "plugins": {
         "sas-commerce-suite": {
-            "version": "1.5.5",
-            "sha256": "f061b7eff2dbb1de87f01fac63d6c65197a8e93cae151eab62a46b4255e3ae4b",
-            "signature": "M9pqOB07YFdWkoFAUEubu6mvF6WLN1E7W3iqX6kUViPs5TfIo8jewM4wvZo6Up9HJEPxZgp43baHBsc8ktigBQ=="
+            "version": "1.5.6",
+            "sha256": "aec32d9f23b405437d4e20329393ab3668d69f46a3bb7c15f5ded7820882548b",
+            "signature": "iADYdJFDwO7A/Jf7DOis4QQvQd0XDjYB5IrOwccQFPPo9uz0ewm2unC7X5EoxXOAo65+UMT+KHK891GqTC4LCQ=="
         },
         "sas-ebay-listings-integration": {
             "version": "0.4.2",
@@ -31,5 +31,5 @@
             "signature": "b3DLKWRfNkDntCoLgPiboBVYT/yWD6u3MR8soZB4RnRuuDoIvrnxsM3Ea69NIsn2fOqTHZ5E50VtvS3P0O/AAQ=="
         }
     },
-    "updated": "2026-12-31T20:29:36+00:00"
+    "updated": "2026-12-31T20:32:21+00:00"
 }
