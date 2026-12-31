@@ -7,6 +7,13 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
+/** Plain-text title for eBay: decode HTML entities such as &amp; (WordPress stores "&" as "&amp;"). */
+function sas_ebay_plain_title( $title ) {
+    $t = wp_strip_all_tags( (string) $title );
+    for ( $i = 0; $i < 3; $i++ ) { $d = html_entity_decode( $t, ENT_QUOTES | ENT_HTML5, 'UTF-8' ); if ( $d === $t ) break; $t = $d; }
+    return trim( preg_replace( '/\s+/', ' ', $t ) );
+}
+
 final class SAS_Ebay_Connector {
     const MARKETPLACE = 'EBAY_GB';
     const API_BASE = 'https://api.ebay.com';
@@ -179,7 +186,7 @@ final class SAS_Ebay_Connector {
             ),
             'condition' => $condition,
             'product' => array(
-                'title' => mb_substr( wp_strip_all_tags( $product->get_name() ), 0, 80 ),
+                'title' => mb_substr( sas_ebay_plain_title( $product->get_name() ), 0, 80 ),
                 'description' => wp_kses_post( $description ),
                 'imageUrls' => self::product_images( $product ),
                 'aspects' => self::product_aspects( $product_id ),
@@ -224,7 +231,8 @@ final class SAS_Ebay_Connector {
             $offer_id = (string) $offer_res['offerId'];
             update_post_meta( $product_id, '_sas_ebay_offer_id', $offer_id );
         }
-        update_post_meta( $product_id, '_sas_ebay_status', 'draft' );
+        // Revising a live listing must not mark it as a draft on the site.
+        if ( get_post_meta( $product_id, '_sas_ebay_status', true ) !== 'published' ) update_post_meta( $product_id, '_sas_ebay_status', 'draft' );
         update_post_meta( $product_id, '_sas_ebay_last_sync', current_time( 'mysql' ) );
         return array( 'sku' => $sku, 'offerId' => $offer_id, 'inventory' => $inv_res, 'offer' => $offer_res );
     }

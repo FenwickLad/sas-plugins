@@ -119,6 +119,10 @@ final class SAS_Ebay_Template {
         $pid = 0;
         if (preg_match('#/inventory_item/([^/?]+)$#', parse_url($url, PHP_URL_PATH), $m) && $method === 'PUT') {
             $pid = self::product_for_sku(rawurldecode($m[1]));
+            if (isset($body['product']['title']) && function_exists('sas_ebay_plain_title')) {
+                $body['product']['title'] = mb_substr(sas_ebay_plain_title($body['product']['title']), 0, 80);
+                $args['body'] = wp_json_encode($body);
+            }
             // The inventory item description is capped at 4,000 characters by eBay; the branded template goes in the
             // offer's listing description (which is what buyers see). Keep this one short and plain.
             if ($pid && self::applies($pid) && isset($body['product']['description'])) {
@@ -294,6 +298,26 @@ function sas_ebay_sync_site_status($meta_id, $post_id, $meta_key, $value) {
 }
 add_action('added_post_meta', 'sas_ebay_sync_site_status', 10, 4);
 add_action('updated_post_meta', 'sas_ebay_sync_site_status', 10, 4);
+
+/* One-time (31 Dec 2026): put back "published" on live listings that a template refresh had marked as draft,
+   and resend titles that contain "&" so eBay shows "&" instead of "&amp;". Runs on any page load, via WP cron. */
+add_action('init', function () {
+    if (get_option('sas_title_fix_20261231')) return;
+    update_option('sas_title_fix_20261231', array('time' => current_time('mysql'), 'state' => 'started'), false);
+    $ids = get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids',
+        'meta_query' => array(array('key' => '_sas_ebay_offer_id', 'compare' => 'EXISTS'))));
+    $restored = 0; $queued = 0;
+    foreach ($ids as $pid) {
+        if (get_post_meta($pid, '_sas_ebay_listing_id', true) && get_post_meta($pid, '_sas_ebay_status', true) === 'draft') { update_post_meta($pid, '_sas_ebay_status', 'published'); $restored++; }
+        $title = (string) get_post_field('post_title', $pid);
+        if (strpos($title, '&') !== false || strpos($title, '&#') !== false) {
+            wp_schedule_single_event(time() + 10 + $queued * 8, 'sas_ebay_refresh_draft', array((int) $pid));
+            update_post_meta($pid, '_sas_template_status', 'queued');
+            $queued++;
+        }
+    }
+    update_option('sas_title_fix_20261231', array('time' => current_time('mysql'), 'restored' => $restored, 'queued' => $queued), false);
+}, 99);
 
 /* One-time: publish on the website every product already live on eBay. */
 add_action('admin_init', function () {
