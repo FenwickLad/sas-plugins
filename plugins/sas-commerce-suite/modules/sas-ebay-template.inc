@@ -56,7 +56,7 @@ final class SAS_Ebay_Template {
                 $r = is_wp_error($u) ? $u : SAS_Ebay_Connector::publish_offer($pid);
             }
         }
-        update_post_meta($pid, '_sas_publish_result', is_wp_error($r) ? 'error: ' . $r->get_error_message() : 'ok listing ' . ($r['listingId'] ?? ''));
+        update_post_meta($pid, '_sas_publish_result', is_wp_error($r) ? 'error: ' . $r->get_error_message() . ' [' . get_post_meta($pid, '_sas_condition_debug', true) . ']' : 'ok listing ' . ($r['listingId'] ?? ''));
     }
 
     /** Pick the closest condition eBay allows in the product's category. Returns the new condition or ''. */
@@ -67,10 +67,12 @@ final class SAS_Ebay_Template {
         if (is_wp_error($tok) || !$tok) return '';
         $res = wp_remote_get('https://api.ebay.com/sell/metadata/v1/marketplace/EBAY_GB/get_item_condition_policies?filter=' . rawurlencode('categoryIds:{' . $cat . '}'),
             array('timeout' => 25, 'headers' => array('Authorization' => 'Bearer ' . $tok, 'Accept' => 'application/json')));
-        if (is_wp_error($res)) return '';
-        $b = json_decode(wp_remote_retrieve_body($res), true);
+        if (is_wp_error($res)) { update_post_meta($pid, '_sas_condition_debug', 'metadata: ' . $res->get_error_message()); return ''; }
+        $raw = wp_remote_retrieve_body($res);
+        $b = json_decode($raw, true);
         $allowed = array();
         foreach ((array) ($b['itemConditionPolicies'][0]['itemConditions'] ?? array()) as $c) $allowed[] = (int) ($c['conditionId'] ?? 0);
+        update_post_meta($pid, '_sas_condition_debug', 'cat ' . $cat . ' allowed [' . implode(',', $allowed) . '] had ' . get_post_meta($pid, '_sas_ebay_condition', true) . ($allowed ? '' : ' raw ' . substr($raw, 0, 200)));
         if (!$allowed) return '';
         $id = array('NEW' => 1000, 'LIKE_NEW' => 2750, 'NEW_OTHER' => 1500, 'NEW_WITH_DEFECTS' => 1750, 'CERTIFIED_REFURBISHED' => 2000, 'SELLER_REFURBISHED' => 2500,
             'USED_EXCELLENT' => 3000, 'USED_VERY_GOOD' => 4000, 'USED_GOOD' => 5000, 'USED_ACCEPTABLE' => 6000, 'FOR_PARTS_OR_NOT_WORKING' => 7000);
