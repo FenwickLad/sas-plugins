@@ -195,24 +195,25 @@ final class SAS_Ebay_Template {
         $img = wp_get_attachment_url((int) $p->get_image_id());
 
         $tile = function ($big, $small) use ($e) {
-            return '<td style="width:25%;background:#fff;border:1px solid #dde3ec;border-top:4px solid ' . self::NAVY . ';padding:17px;text-align:center;"><div style="font-size:' . (mb_strlen($big) > 12 ? '18' : '27') . 'px;font-weight:700;color:' . self::NAVY . ';">' . $e($big) . '</div><div style="font-size:12px;text-transform:uppercase;color:#667085;">' . $e($small) . '</div></td>';
+            // Wrapping boxes (not a fixed 4-column table) so phones show 2 per row instead of overflowing the screen.
+            return '<div style="flex:1 1 130px;box-sizing:border-box;min-width:0;background:#fff;border:1px solid #dde3ec;border-top:4px solid ' . self::NAVY . ';padding:12px 8px;text-align:center;"><div style="font-size:' . (mb_strlen($big) > 12 ? '16' : '22') . 'px;line-height:1.25;font-weight:700;color:' . self::NAVY . ';overflow-wrap:anywhere;">' . $e($big) . '</div><div style="font-size:11px;text-transform:uppercase;color:#667085;margin-top:4px;">' . $e($small) . '</div></div>';
         };
-        $section = function ($t) { return '<div style="background:' . self::NAVY . ';color:#fff;padding:14px 30px;font-size:21px;font-weight:700;">' . esc_html($t) . '</div>'; };
-        $row = function ($k, $v) use ($e) { return '<tr><td style="padding:13px;background:#f3f5f9;border:1px solid #dfe4ec;font-weight:700;width:45%;">' . $e($k) . '</td><td style="padding:13px;border:1px solid #dfe4ec;">' . $e($v) . '</td></tr>'; };
+        $section = function ($t) { return '<div style="background:' . self::NAVY . ';color:#fff;padding:12px 16px;font-size:19px;font-weight:700;">' . esc_html($t) . '</div>'; };
+        $row = function ($k, $v) use ($e) { return '<tr><td style="padding:9px 10px;background:#f3f5f9;border:1px solid #dfe4ec;font-weight:700;width:42%;vertical-align:top;overflow-wrap:anywhere;">' . $e($k) . '</td><td style="padding:9px 10px;border:1px solid #dfe4ec;vertical-align:top;overflow-wrap:anywhere;">' . $e($v) . '</td></tr>'; };
 
         $badge = mb_strtoupper($cond_label . ($qty > 1 ? ' • ' . $qty . ' Available' : ''));
-        $h = '<div style="max-width:1100px;margin:0 auto;background:#fff;box-shadow:0 0 0 1px #d9dee7;font-family:Arial,Helvetica,sans-serif;color:#172033;line-height:1.6;">';
-        $h .= '<div style="background:' . self::NAVY . ';padding:22px 28px;text-align:center;"><img src="' . esc_url(self::LOGO) . '" alt="SAS Specialist Auction Services" style="display:block;max-width:220px;width:100%;height:auto;margin:0 auto 12px;border:0;"><div style="color:#fff;font-size:13px;letter-spacing:2.2px;text-transform:uppercase;font-weight:700;">Specialist Auction Services</div><div style="color:#cbd5f0;font-size:13px;margin-top:4px;">Specialist • Commercial • Industrial • Bespoke Assets</div></div>';
-        $h .= '<div data-sas-vat-notice="1" style="background:#eef6ee;border:2px solid #2e7d32;color:#173d19;padding:14px 22px;margin:0;font-size:15px;line-height:1.55;text-align:center;"><strong style="font-size:16px;">PRICE INCLUDES VAT</strong><br>The price shown is the price you pay. No VAT is added at checkout.</div>';
-        $h .= '<div style="padding:34px 28px 26px;text-align:center;border-bottom:1px solid #dfe4ec;"><div style="display:inline-block;background:#edf2ff;color:' . self::NAVY . ';padding:7px 12px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:1px;margin-bottom:16px;">' . $e($badge) . '</div><h1 style="margin:0 auto;color:' . self::NAVY . ';font-size:34px;line-height:1.18;max-width:900px;">' . $e($title) . '</h1>' . ($subtitle ? '<p style="margin:15px auto 0;max-width:900px;font-size:18px;color:#4d5870;">' . $e($subtitle) . '</p>' : '') . '</div>';
-        $h .= '<div style="padding:24px 20px;background:#f7f8fb;"><table cellpadding="0" cellspacing="10" border="0" style="width:100%;border-collapse:separate;"><tr>'
+        $h = '<div style="max-width:1100px;width:100%;box-sizing:border-box;margin:0 auto;background:#fff;box-shadow:0 0 0 1px #d9dee7;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#172033;line-height:1.55;overflow-wrap:break-word;word-wrap:break-word;">';
+        $h .= '<div style="background:' . self::NAVY . ';padding:18px 14px;text-align:center;"><img src="' . esc_url(self::LOGO) . '" alt="SAS Specialist Auction Services" style="display:block;max-width:180px;width:60%;height:auto;margin:0 auto 10px;border:0;"><div style="color:#fff;font-size:13px;letter-spacing:2.2px;text-transform:uppercase;font-weight:700;">Specialist Auction Services</div><div style="color:#cbd5f0;font-size:13px;margin-top:4px;">Specialist • Commercial • Industrial • Bespoke Assets</div></div>';
+        $h .= '<div data-sas-vat-notice="1" style="background:#eef6ee;border:2px solid #2e7d32;color:#173d19;padding:12px 14px;margin:0;font-size:14px;line-height:1.55;text-align:center;"><strong style="font-size:16px;">PRICE INCLUDES VAT</strong><br>The price shown is the price you pay. No VAT is added at checkout.</div>';
+        $h .= '<div style="padding:24px 16px 20px;text-align:center;border-bottom:1px solid #dfe4ec;"><div style="display:inline-block;background:#edf2ff;color:' . self::NAVY . ';padding:7px 12px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:1px;margin-bottom:16px;">' . $e($badge) . '</div><h1 style="margin:0 auto;color:' . self::NAVY . ';font-size:clamp(22px,6vw,32px);line-height:1.2;max-width:900px;overflow-wrap:anywhere;">' . $e($title) . '</h1>' . ($subtitle ? '<p style="margin:12px auto 0;max-width:900px;font-size:16px;color:#4d5870;">' . $e($subtitle) . '</p>' : '') . '</div>';
+        $h .= '<div style="padding:14px 12px;background:#f7f8fb;"><div style="display:flex;flex-wrap:wrap;gap:8px;">'
             . $tile($cond_label, 'Condition') . $tile((string) $qty, $qty > 1 ? 'Available' : 'Quantity') . $tile($brand, 'Brand') . $tile($model !== '' && mb_strlen($model) <= 18 ? $model : ($type !== '' ? (mb_strlen($type) > 18 ? 'See details' : $type) : 'See details'), $model !== '' && mb_strlen($model) <= 18 ? 'Model' : 'Type')
-            . '</tr></table></div>';
+            . '</div></div>';
         if ($type !== '' || $summary !== '') {
-            $h .= '<div style="padding:34px 30px 10px;"><div style="background:' . self::NAVY . ';color:#fff;padding:22px 24px;">' . ($type ? '<div style="font-size:21px;font-weight:700;margin-bottom:7px;">' . $e(ucfirst($type)) . '</div>' : '') . ($summary ? '<div style="font-size:15px;color:#e8ecf7;">' . $e($summary) . '</div>' : '') . '</div></div>';
+            $h .= '<div style="padding:20px 16px 6px;"><div style="background:' . self::NAVY . ';color:#fff;padding:16px;">' . ($type ? '<div style="font-size:19px;font-weight:700;margin-bottom:7px;">' . $e(ucfirst($type)) . '</div>' : '') . ($summary ? '<div style="font-size:15px;color:#e8ecf7;">' . $e($summary) . '</div>' : '') . '</div></div>';
         }
         if ($paras) {
-            $h .= '<div style="padding:10px 30px 30px;">';
+            $h .= '<div style="padding:6px 16px 20px;">';
             foreach (array_slice($paras, 0, 8) as $para) $h .= '<p>' . $e($para) . '</p>';
             $h .= '</div>';
         }
@@ -235,15 +236,15 @@ final class SAS_Ebay_Template {
         }
         $add('Condition', $cond_label);
         $add('Quantity available', (string) $qty);
-        $h .= $section('Key Details') . '<div style="padding:25px 30px 30px;"><table cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">' . $rows . '</table></div>';
+        $h .= $section('Key Details') . '<div style="padding:16px;"><table cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;table-layout:fixed;">' . $rows . '</table></div>';
         // No product image in the description: eBay shows the listing photos itself, and an image served from the
         // shop's own domain counts as an external website reference under eBay's off-eBay sales policy.
-        $h .= $section('Collection / Delivery') . '<div style="padding:25px 30px 30px;"><p>Dispatched from County Durham by tracked courier at the postage cost shown.</p><p>Collection in person is available by prior appointment after purchase. Please message us through eBay Messages to arrange.</p></div>';
+        $h .= $section('Collection / Delivery') . '<div style="padding:12px 16px 16px;"><p>Dispatched from County Durham by tracked courier at the postage cost shown.</p><p>Collection in person is available by prior appointment after purchase. Please message us through eBay Messages to arrange.</p></div>';
         $important = $cond_code === 'FOR_PARTS_OR_NOT_WORKING'
             ? 'This item is untested and is sold for parts or repair, with no guarantee that it works. Please review the photos carefully. The buyer is responsible for confirming size, compatibility and fitment before purchase.'
             : 'Please review all photos carefully. The buyer is responsible for confirming size, compatibility and fitment before purchase. Please contact us through eBay Messages if you require any additional information.';
-        $h .= '<div style="background:#f5f7fb;padding:24px 30px;border-top:1px solid #dfe4ec;border-bottom:1px solid #dfe4ec;"><div style="font-size:20px;color:' . self::NAVY . ';font-weight:700;margin-bottom:8px;">Important Information</div><div style="font-size:14px;color:#4d5870;">' . esc_html($important) . '</div></div>';
-        $h .= '<div style="background:#071747;color:#fff;padding:30px;text-align:center;"><div style="font-size:26px;font-weight:700;margin-bottom:8px;">Questions Welcome</div><div style="max-width:820px;margin:0 auto;color:#d7def2;font-size:15px;">Please contact us through eBay Messages. Sensible offers considered.</div></div>';
+        $h .= '<div style="background:#f5f7fb;padding:18px 16px;border-top:1px solid #dfe4ec;border-bottom:1px solid #dfe4ec;"><div style="font-size:18px;color:' . self::NAVY . ';font-weight:700;margin-bottom:8px;">Important Information</div><div style="font-size:14px;color:#4d5870;">' . esc_html($important) . '</div></div>';
+        $h .= '<div style="background:#071747;color:#fff;padding:22px 16px;text-align:center;"><div style="font-size:22px;font-weight:700;margin-bottom:8px;">Questions Welcome</div><div style="max-width:820px;margin:0 auto;color:#d7def2;font-size:15px;">Please contact us through eBay Messages. Sensible offers considered.</div></div>';
         $h .= '<div style="background:' . self::NAVY . ';color:#cdd5ed;padding:14px 20px;text-align:center;font-size:12px;">Specialist Auction Services • Specialist, Commercial &amp; Industrial Assets</div></div>';
         return $h;
     }
@@ -302,21 +303,20 @@ add_action('updated_post_meta', 'sas_ebay_sync_site_status', 10, 4);
 /* One-time (31 Dec 2026): put back "published" on live listings that a template refresh had marked as draft,
    and resend titles that contain "&" so eBay shows "&" instead of "&amp;". Runs on any page load, via WP cron. */
 add_action('init', function () {
-    if (get_option('sas_title_fix_20261231')) return;
-    update_option('sas_title_fix_20261231', array('time' => current_time('mysql'), 'state' => 'started'), false);
+    if (get_option('sas_tpl_mobile_20270101')) return;
+    update_option('sas_tpl_mobile_20270101', array('time' => current_time('mysql'), 'state' => 'started'), false);
     $ids = get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids',
         'meta_query' => array(array('key' => '_sas_ebay_offer_id', 'compare' => 'EXISTS'))));
     $restored = 0; $queued = 0;
     foreach ($ids as $pid) {
         if (get_post_meta($pid, '_sas_ebay_listing_id', true) && get_post_meta($pid, '_sas_ebay_status', true) === 'draft') { update_post_meta($pid, '_sas_ebay_status', 'published'); $restored++; }
-        $title = (string) get_post_field('post_title', $pid);
-        if (strpos($title, '&') !== false || strpos($title, '&#') !== false) {
+        if (get_post_meta($pid, '_sas_intake_item_id', true)) { // resend every intake listing: mobile-friendly template + plain "&" titles
             wp_schedule_single_event(time() + 10 + $queued * 8, 'sas_ebay_refresh_draft', array((int) $pid));
             update_post_meta($pid, '_sas_template_status', 'queued');
             $queued++;
         }
     }
-    update_option('sas_title_fix_20261231', array('time' => current_time('mysql'), 'restored' => $restored, 'queued' => $queued), false);
+    update_option('sas_tpl_mobile_20270101', array('time' => current_time('mysql'), 'restored' => $restored, 'queued' => $queued), false);
 }, 99);
 
 /* One-time: publish on the website every product already live on eBay. */
