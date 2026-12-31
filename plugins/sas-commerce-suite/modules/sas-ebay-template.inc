@@ -328,3 +328,33 @@ add_action('admin_init', function () {
     foreach ($ids as $id) { wp_update_post(array('ID' => (int) $id, 'post_status' => 'publish')); $n++; }
     update_option('sas_site_sync_20261231', array('time' => current_time('mysql'), 'published' => $n), false);
 });
+
+/* One-time (1 Jan 2027): Marc confirmed the window regulators (#1095) came off a 2007 Land Rover Defender Puma TDCi. */
+add_action('init', function () {
+    if (get_option('sas_fix_1095_20270101')) return;
+    update_option('sas_fix_1095_20270101', array('time' => current_time('mysql'), 'state' => 'started'), false);
+    $pid = 1095;
+    if (get_post_type($pid) !== 'product' || stripos((string) get_post_field('post_title', $pid), 'regulator') === false) {
+        update_option('sas_fix_1095_20270101', array('time' => current_time('mysql'), 'state' => 'skipped: product not found'), false);
+        return;
+    }
+    wp_update_post(array('ID' => $pid, 'post_title' => 'Land Rover Defender Puma TDCi 2007 Window Regulators Pair Driver & Passenger'));
+    $a = json_decode((string) get_post_meta($pid, '_sas_ebay_aspects_json', true), true);
+    if (!is_array($a)) $a = array();
+    $a['Compatible Make'] = array('Land Rover');
+    $a['Compatible Model'] = array('Defender Puma TDCi');
+    $a['Donor Vehicle'] = array('2007 Land Rover Defender Puma TDCi');
+    $a['Type'] = array('Manual Window Regulator');
+    update_post_meta($pid, '_sas_ebay_aspects_json', wp_json_encode($a));
+    $r = get_post_meta($pid, '_sas_ai_result', true);
+    if (is_array($r)) {
+        $r['specifications'] = is_array($r['specifications'] ?? null) ? $r['specifications'] : array();
+        array_unshift($r['specifications'], array('name' => 'Removed from', 'value' => '2007 Land Rover Defender Puma TDCi', 'certainty' => 'confirmed'));
+        array_unshift($r['specifications'], array('name' => 'Fits', 'value' => 'Land Rover Defender Puma TDCi', 'certainty' => 'confirmed'));
+        $r['identification'] = is_array($r['identification'] ?? null) ? $r['identification'] : array();
+        $r['identification']['model'] = 'Defender Puma TDCi';
+        update_post_meta($pid, '_sas_ai_result', $r);
+    }
+    wp_schedule_single_event(time() + 30, 'sas_ebay_refresh_draft', array($pid));
+    update_option('sas_fix_1095_20270101', array('time' => current_time('mysql'), 'state' => 'done, eBay resend queued'), false);
+}, 100);
