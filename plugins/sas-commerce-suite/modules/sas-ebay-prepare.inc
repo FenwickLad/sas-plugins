@@ -111,6 +111,7 @@ final class SAS_Ebay_Prepare {
             );
             $cond = $map[$cond_in] ?? 'USED_GOOD';
             update_post_meta($product_id, '_sas_ebay_condition', $cond);
+            if (class_exists('SAS_Ebay_Template')) { $fixed = SAS_Ebay_Template::fix_condition($product_id); if ($fixed) $cond = $fixed; }
             $log[] = 'Condition ' . $cond;
 
             // 3 + 4. Item specifics and packed size from Claude.
