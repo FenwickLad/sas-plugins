@@ -163,7 +163,30 @@ function sas_ebay_review_queue_products() {
             array( 'key' => '_sas_ebay_status', 'compare' => 'EXISTS' ),
         ),
     ) );
-    return $query->posts;
+    // Also show every eBay draft still waiting to be published, whatever day it was made.
+    $waiting = new WP_Query( array(
+        'post_type' => 'product',
+        'post_status' => array( 'publish', 'draft', 'pending', 'private' ),
+        'posts_per_page' => 300,
+        'orderby' => 'modified',
+        'order' => 'DESC',
+        'meta_query' => array(
+            'relation' => 'AND',
+            array( 'key' => '_sas_ebay_offer_id', 'compare' => 'EXISTS' ),
+            array( 'relation' => 'OR',
+                array( 'key' => '_sas_ebay_status', 'compare' => 'NOT EXISTS' ),
+                array( 'key' => '_sas_ebay_status', 'value' => 'published', 'compare' => '!=' ),
+            ),
+        ),
+    ) );
+    $seen = array();
+    $out = array();
+    foreach ( array_merge( $waiting->posts, $query->posts ) as $post ) {
+        if ( isset( $seen[ $post->ID ] ) ) continue;
+        $seen[ $post->ID ] = 1;
+        $out[] = $post;
+    }
+    return $out;
 }
 
 function sas_ebay_status_badge( $status ) {
@@ -183,7 +206,7 @@ function sas_ebay_render_review_queue() {
     ?>
     <div class="wrap">
         <h1>SAS eBay Review Queue</h1>
-        <p>Products modified today that have eBay data or an eBay draft. Review category, price, postage, required item specifics and publication status here.</p>
+        <p>All eBay drafts waiting to be published, plus eBay products changed today. Review category, price, postage, required item specifics and publication status here.</p>
         <style>
             .sas-ebay-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:18px;margin-top:20px}
             .sas-ebay-card{background:#fff;border:1px solid #dbe2ee;border-radius:12px;overflow:hidden;box-shadow:0 8px 24px rgba(7,23,71,.06)}
@@ -198,7 +221,7 @@ function sas_ebay_render_review_queue() {
             .sas-ebay-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
         </style>
         <?php if ( ! $products ) : ?>
-            <div class="notice notice-info"><p>No eBay-linked products have been modified today yet.</p></div>
+            <div class="notice notice-info"><p>No eBay drafts are waiting and no eBay products have been changed today.</p></div>
         <?php else : ?>
             <div class="sas-ebay-grid">
             <?php foreach ( $products as $post ) :
