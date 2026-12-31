@@ -246,7 +246,7 @@ final class SAS_Shipping_Finder {
         $key = self::get('pl_key'); if ($key === '' || $q['type'] === 'pallet') return null;
         $params = array('from[country]' => 'GB', 'from[zip]' => $q['from_postcode'], 'to[country]' => strtoupper($q['country']), 'to[zip]' => $q['postcode'],
             'packages[0][weight]' => (float) $q['weight'], 'packages[0][length]' => (int) ceil($q['length']), 'packages[0][width]' => (int) ceil($q['width']), 'packages[0][height]' => (int) ceil($q['height']));
-        $r = self::http('GET', 'https://api.packlink.com/v1/services?' . http_build_query($params), array('Authorization' => $key, 'Accept' => 'application/json'));
+        $r = self::http('GET', 'https://api.packlink.com/v1/services?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986), array('Authorization' => $key, 'Accept' => 'application/json'));
         if (is_wp_error($r)) return $r;
         if ($r['code'] >= 300 || !is_array($r['json'])) return new WP_Error('pl', 'HTTP ' . $r['code'] . ': ' . substr($r['raw'], 0, 300), $r['raw']);
         $out = array();
@@ -389,7 +389,7 @@ final class SAS_Shipping_Finder {
                 $u = wp_nonce_url(admin_url('admin-post.php?action=sas_ship_set_postage&product=' . $pid . '&charge=' . rawurlencode(number_format($charge, 2, '.', '')) . '&svc=' . rawurlencode(trim($r['carrier'] . ' ' . $r['service']))), 'sas_ship_set_postage_' . $pid);
                 $btn = '<td><a class="button button-small" href="' . esc_url($u) . '">Use as eBay postage</a></td>';
             }
-            echo '<tr' . ($i === 0 ? ' style="background:#ecfdf3"' : '') . '><td>' . ($i === 0 ? '<strong style="color:#137333">Cheapest</strong>' : ($i + 1)) . '</td><td>' . $f($r['inc']) . '</td><td>' . $f($r['ex']) . '</td><td><strong>' . $f($charge) . '</strong></td><td>' . esc_html(trim($r['carrier'] . ' – ' . $r['service'], ' –')) . '</td><td>' . esc_html($r['provider']) . '</td><td>' . esc_html($r['time']) . '</td><td>' . esc_html($r['how']) . '</td>' . $btn . '</tr>';
+            echo '<tr' . ($i === 0 ? ' style="background:#ecfdf3"' : '') . '><td>' . ($i === 0 ? '<strong style="color:#137333">Cheapest</strong>' : ($i + 1)) . '</td><td>' . $f($r['inc']) . '</td><td>' . $f($r['ex']) . '</td><td><strong>' . $f($charge) . '</strong></td><td>' . esc_html(trim($r['carrier'] . ' – ' . $r['service'], ' –')) . '</td><td>' . esc_html($r['provider']) . '</td><td>' . esc_html(preg_match('/^\d{4}-\d{2}-\d{2}T/', (string) $r['time']) ? date('D j M', strtotime($r['time'])) : $r['time']) . '</td><td>' . esc_html($r['how']) . '</td>' . $btn . '</tr>';
         }
         echo '</tbody></table><p class="description">"Charge customer" is the cost including VAT plus your ' . esc_html($mk) . '% picking and packing markup, rounded up to the penny. Change the markup in Settings. Book the chosen service on that site, then add the carrier and tracking number to the order. Interparcel prices are shown ex VAT with 20% added where the service is VAT-able.</p></div>';
     }

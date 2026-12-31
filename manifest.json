@@ -6,9 +6,9 @@
             "signature": "QYy6kQSIWix7fVwqJYUAvdZp1Em3raxPVzo1eg0WSxs/N634XCosKcWnfFeqE5jmW1qR18g/QsY19xUe4zm4CQ=="
         },
         "sas-ebay-listings-integration": {
-            "version": "0.4.0",
-            "sha256": "bc6f5a839be8a18a486ce518786b713e169c2c65047ad6e1b117ef36c8efc3f7",
-            "signature": "ewNGhM9oyAcHCi0xP5XO6YF33FHMyKXbbylHBcEc2R2LAhEHjhujPn44nSKj6fd1js3Hx9N8+OTo60EIUVMwAA=="
+            "version": "0.4.1",
+            "sha256": "82f4c20843b9b6133cd184b01546725496e58b71802c0c874bcf889d2d3cdd43",
+            "signature": "9VxYXyNwvlwW3gh+BAICpSFE4/27pqIkjlCfqTbaEeBqb392N46BXiJVbcKNa9ncfJn58XS7/42F+ZGCNRSwAg=="
         },
         "sas-ebay-product-importer": {
             "version": "0.1.2",
@@ -31,5 +31,5 @@
             "signature": "b3DLKWRfNkDntCoLgPiboBVYT/yWD6u3MR8soZB4RnRuuDoIvrnxsM3Ea69NIsn2fOqTHZ5E50VtvS3P0O/AAQ=="
         }
     },
-    "updated": "2026-12-30T22:28:37+00:00"
+    "updated": "2026-12-31T20:21:02+00:00"
 }
