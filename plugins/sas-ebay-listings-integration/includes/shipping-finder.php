@@ -42,6 +42,73 @@ final class SAS_Shipping_Finder {
         add_action('add_meta_boxes', array(__CLASS__, 'order_box'));
         add_action('add_meta_boxes', array(__CLASS__, 'product_box'), 22);
         add_action('admin_post_sas_ship_set_postage', array(__CLASS__, 'set_postage'));
+        add_action('admin_post_sas_ship_bulk_p2g', array(__CLASS__, 'bulk_start'));
+        add_action('sas_ship_bulk_one', array(__CLASS__, 'bulk_one'), 10, 1);
+        add_action('admin_notices', array(__CLASS__, 'bulk_bar'));
+    }
+
+    /* ---------- bulk: live Parcel2Go postage for unpublished intake drafts ---------- */
+    private static function bulk_ids(): array {
+        return get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => 300, 'fields' => 'ids',
+            'meta_query' => array(array('key' => '_sas_intake_item_id', 'compare' => 'EXISTS'))));
+    }
+
+    public static function bulk_bar(): void {
+        if (($_GET['page'] ?? '') !== 'sas-ebay-review-queue' || !current_user_can('manage_woocommerce')) return;
+        $done = 0; $wait = 0; $fail = array();
+        foreach (self::bulk_ids() as $pid) {
+            $st = (string) get_post_meta($pid, '_sas_ship_bulk', true);
+            if ($st === '') continue;
+            if ($st === 'queued') $wait++; elseif (strpos($st, 'ok') === 0) $done++; else $fail[] = '#' . $pid . ': ' . esc_html($st);
+        }
+        echo '<div class="notice notice-info"><p><strong>Live postage (Parcel2Go):</strong> sets each unpublished intake draft\'s eBay postage to the cheapest live Parcel2Go price for its packed size, delivered to ' . esc_html(self::get('ref_postcode')) . ', plus your ' . esc_html(rtrim(rtrim(number_format(self::markup(), 2), '0'), '.')) . '% markup, then updates the eBay draft. '
+            . '<a class="button" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=sas_ship_bulk_p2g'), 'sas_ship_bulk_p2g')) . '">Price all drafts with Parcel2Go</a></p>';
+        if ($done || $wait || $fail) echo '<p>Postage: ' . $done . ' priced' . ($wait ? ', ' . $wait . ' waiting' : '') . ($fail ? ', ' . count($fail) . ' need attention' : '') . '.</p>' . ($fail ? '<ul style="margin-left:18px;list-style:disc"><li>' . implode('</li><li>', array_slice($fail, 0, 30)) . '</li></ul>' : '');
+        echo '</div>';
+    }
+
+    public static function bulk_start(): void {
+        if (!current_user_can('manage_woocommerce')) wp_die('Not allowed.');
+        check_admin_referer('sas_ship_bulk_p2g');
+        $n = 0;
+        foreach (self::bulk_ids() as $pid) {
+            if (get_post_meta($pid, '_sas_ebay_status', true) === 'published') continue;
+            update_post_meta($pid, '_sas_ship_bulk', 'queued');
+            wp_schedule_single_event(time() + 3 + $n * 8, 'sas_ship_bulk_one', array((int) $pid));
+            $n++;
+        }
+        wp_safe_redirect(add_query_arg(array('page' => 'sas-ebay-review-queue'), admin_url('admin.php')));
+        exit;
+    }
+
+    public static function bulk_one($pid): void {
+        $pid = (int) $pid;
+        $p = function_exists('wc_get_product') ? wc_get_product($pid) : null;
+        if (!$p || get_post_meta($pid, '_sas_ebay_status', true) === 'published') return;
+        $kg = (float) $p->get_weight(); $l = (float) $p->get_length(); $w = (float) $p->get_width(); $h = (float) $p->get_height();
+        if ($kg <= 0 || $l <= 0 || $w <= 0 || $h <= 0) { update_post_meta($pid, '_sas_ship_bulk', 'no packed weight/size on the product'); return; }
+        if ($kg > 30 || max($l, $w, $h) > 150) { update_post_meta($pid, '_sas_ship_bulk', 'too big for parcel (' . $kg . ' kg) - pallet quote needed'); return; }
+        $q = array('from_postcode' => self::get('from_postcode'), 'from_town' => self::get('from_town'), 'postcode' => self::get('ref_postcode'), 'town' => '', 'country' => 'GB',
+            'weight' => $kg, 'length' => $l, 'width' => $w, 'height' => $h, 'value' => (float) ($p->get_price() ?: 20), 'type' => 'parcel');
+        $res = self::p2g($q);
+        if ($res === null) { update_post_meta($pid, '_sas_ship_bulk', 'Parcel2Go key not saved'); return; }
+        if (is_wp_error($res)) { update_post_meta($pid, '_sas_ship_bulk', 'Parcel2Go: ' . $res->get_error_message()); return; }
+        $best = null;
+        foreach ($res as $r) { $v = $r['inc'] ?? ($r['ex'] !== null ? $r['ex'] * 1.2 : null); if ($v !== null && $v > 0 && ($best === null || $v < $best['v'])) $best = $r + array('v' => $v); }
+        if (!$best) { update_post_meta($pid, '_sas_ship_bulk', 'no Parcel2Go service for this size'); return; }
+        $charge = self::charge($best['v']);
+        $svc = trim($best['carrier'] . ' – ' . $best['service'], ' –');
+        update_post_meta($pid, '_sas_ebay_shipping_mode', 'set_per_item');
+        update_post_meta($pid, '_sas_ebay_shipping_cost', number_format($charge, 2, '.', ''));
+        delete_post_meta($pid, '_sas_ebay_additional_shipping_cost');
+        delete_post_meta($pid, '_sas_prep_postage_estimated');
+        update_post_meta($pid, '_sas_ebay_shipping_priced_with', $svc . ' £' . number_format($best['v'], 2) . ' (' . current_time('mysql') . ')');
+        $msg = 'ok £' . number_format($charge, 2) . ' via ' . $svc;
+        if (class_exists('SAS_Ebay_Connector') && get_post_meta($pid, '_sas_ebay_offer_id', true)) {
+            $u = SAS_Ebay_Connector::create_or_update_draft($pid);
+            if (is_wp_error($u)) $msg = 'postage set £' . number_format($charge, 2) . ' but eBay draft update failed: ' . $u->get_error_message();
+        }
+        update_post_meta($pid, '_sas_ship_bulk', $msg);
     }
 
     /* ---------- settings storage (secrets encrypted at rest) ---------- */
