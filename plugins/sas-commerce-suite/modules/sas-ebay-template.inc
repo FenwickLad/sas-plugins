@@ -173,7 +173,7 @@ final class SAS_Ebay_Template {
         $ident = is_array($r['identification'] ?? null) ? $r['identification'] : array();
         $listing = is_array($r['listing'] ?? null) ? $r['listing'] : array();
         $specs = is_array($r['specifications'] ?? null) ? $r['specifications'] : array();
-        $e = function ($s) { return esc_html(wp_strip_all_tags((string) $s)); };
+        $e = function ($s) { return esc_html(self::safe_text(wp_strip_all_tags((string) $s))); };
 
         $cond_code = (string) get_post_meta($pid, '_sas_ebay_condition', true);
         $cond_label = array('NEW' => 'New', 'LIKE_NEW' => 'Like New', 'NEW_OTHER' => 'New (Other)', 'USED_EXCELLENT' => 'Used – Excellent', 'USED_VERY_GOOD' => 'Used – Very Good', 'USED_GOOD' => 'Used – Good', 'USED_ACCEPTABLE' => 'Used – Acceptable', 'FOR_PARTS_OR_NOT_WORKING' => 'For Parts / Untested')[$cond_code] ?? 'Used';
@@ -232,10 +232,9 @@ final class SAS_Ebay_Template {
         $add('Condition', $cond_label);
         $add('Quantity available', (string) $qty);
         $h .= $section('Key Details') . '<div style="padding:25px 30px 30px;"><table cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">' . $rows . '</table></div>';
-        if ($img && strpos($img, 'https://') === 0) {
-            $h .= $section('Product Image') . '<div style="padding:25px 30px 30px;text-align:center;"><img src="' . esc_url($img) . '" alt="' . esc_attr($title) . '" style="max-width:100%;height:auto;margin:0 auto;"></div>';
-        }
-        $h .= $section('Collection / Delivery') . '<div style="padding:25px 30px 30px;"><p>Dispatched from Chester-le-Street, County Durham (DH2 2RH) by tracked courier at the postage cost shown.</p><p>Collection from Chester-le-Street DH2 2RH is available by prior appointment only. Please message us through eBay Messages to arrange.</p></div>';
+        // No product image in the description: eBay shows the listing photos itself, and an image served from the
+        // shop's own domain counts as an external website reference under eBay's off-eBay sales policy.
+        $h .= $section('Collection / Delivery') . '<div style="padding:25px 30px 30px;"><p>Dispatched from County Durham by tracked courier at the postage cost shown.</p><p>Collection in person is available by prior appointment after purchase. Please message us through eBay Messages to arrange.</p></div>';
         $important = $cond_code === 'FOR_PARTS_OR_NOT_WORKING'
             ? 'This item is untested and is sold for parts or repair, with no guarantee that it works. Please review the photos carefully. The buyer is responsible for confirming size, compatibility and fitment before purchase.'
             : 'Please review all photos carefully. The buyer is responsible for confirming size, compatibility and fitment before purchase. Please contact us through eBay Messages if you require any additional information.';
@@ -243,6 +242,16 @@ final class SAS_Ebay_Template {
         $h .= '<div style="background:#071747;color:#fff;padding:30px;text-align:center;"><div style="font-size:26px;font-weight:700;margin-bottom:8px;">Questions Welcome</div><div style="max-width:820px;margin:0 auto;color:#d7def2;font-size:15px;">Please contact us through eBay Messages. Sensible offers considered.</div></div>';
         $h .= '<div style="background:' . self::NAVY . ';color:#cdd5ed;padding:14px 20px;text-align:center;font-size:12px;">Specialist Auction Services • Specialist, Commercial &amp; Industrial Assets</div></div>';
         return $h;
+    }
+
+    /** Remove anything eBay treats as off-eBay contact details: web addresses, emails, phone numbers, UK postcodes. */
+    public static function safe_text(string $t): string {
+        $t = preg_replace('#\b(?:https?://|www\.)\S+#i', '', $t);
+        $t = preg_replace('#\b[\w.+-]+@[\w-]+\.[\w.]+\b#', '', $t);
+        $t = preg_replace('#\b[a-z0-9-]+\.(?:com|co\.uk|uk|net|org|shop|store|io)\b#i', '', $t);
+        $t = preg_replace('#(?<!\d)(?:\+44\s?|0)\d{2,4}[\s-]?\d{3,4}[\s-]?\d{3,4}(?!\d)#', '', $t);
+        $t = preg_replace('#\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b#', '', $t);
+        return trim(preg_replace('/\s{2,}/', ' ', $t));
     }
 
     /* ---------- admin: preview + bulk refresh ---------- */
