@@ -278,3 +278,21 @@ final class SAS_Ebay_Template {
     }
 }
 SAS_Ebay_Template::init();
+
+/* Keep eBay and the website together: when an intake product goes live on eBay, publish it on the website too. */
+function sas_ebay_sync_site_status($meta_id, $post_id, $meta_key, $value) {
+    if ($meta_key !== '_sas_ebay_status' || $value !== 'published' || get_post_type($post_id) !== 'product') return;
+    if (get_post_status($post_id) !== 'publish') wp_update_post(array('ID' => (int) $post_id, 'post_status' => 'publish'));
+}
+add_action('added_post_meta', 'sas_ebay_sync_site_status', 10, 4);
+add_action('updated_post_meta', 'sas_ebay_sync_site_status', 10, 4);
+
+/* One-time: publish on the website every product already live on eBay. */
+add_action('admin_init', function () {
+    if (get_option('sas_site_sync_20261231') || !current_user_can('manage_woocommerce')) return;
+    $ids = get_posts(array('post_type' => 'product', 'post_status' => array('draft', 'pending', 'private'), 'posts_per_page' => -1, 'fields' => 'ids',
+        'meta_query' => array(array('key' => '_sas_ebay_status', 'value' => 'published'))));
+    $n = 0;
+    foreach ($ids as $id) { wp_update_post(array('ID' => (int) $id, 'post_status' => 'publish')); $n++; }
+    update_option('sas_site_sync_20261231', array('time' => current_time('mysql'), 'published' => $n), false);
+});
