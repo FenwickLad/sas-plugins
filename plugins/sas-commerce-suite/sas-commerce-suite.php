@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SAS Commerce Suite
  * Description: The SAS eBay auto lister, intake app, fulfilment queue, stock and price safety, AI settings, alerts, Postmark email and site styling, moved from must-use files so they update through GitHub.
- * Version: 1.5.21
+ * Version: 1.5.22
  * Author: Specialist Auction Services
  * Requires PHP: 8.0
  */
@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SAS_SUITE_VERSION', '1.5.21');
+define('SAS_SUITE_VERSION', '1.5.22');
 
 /*
  * Modules, loaded in the same alphabetical order they had as must-use files.
