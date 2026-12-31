@@ -94,6 +94,14 @@ final class SAS_Ebay_Category_Check {
         } else {
             $old_cat = (string) get_post_meta($pid, '_sas_ebay_category_id', true);
             $status = (string) get_post_meta($pid, '_sas_ebay_status', true);
+            $old_aspects = (string) get_post_meta($pid, '_sas_ebay_aspects_json', true);
+            $set = isset($_GET['set']) && is_array($_GET['set']) ? wp_unslash($_GET['set']) : array();
+            if ($set) {
+                $a = json_decode($old_aspects, true);
+                if (!is_array($a)) $a = array();
+                foreach ($set as $k => $v) { $k = sanitize_text_field($k); $v = sanitize_text_field($v); if ($k !== '') $a[$k] = array($v); }
+                update_post_meta($pid, '_sas_ebay_aspects_json', wp_json_encode($a));
+            }
             update_post_meta($pid, '_sas_ebay_category_id', $cat);
             delete_post_meta($pid, '_sas_ebay_category_name');
             if (class_exists('SAS_Ebay_Template')) SAS_Ebay_Template::fix_condition($pid);
@@ -101,9 +109,10 @@ final class SAS_Ebay_Category_Check {
             if ($status !== '') update_post_meta($pid, '_sas_ebay_status', $status);
             if (is_wp_error($res)) {
                 update_post_meta($pid, '_sas_ebay_category_id', $old_cat);
+                update_post_meta($pid, '_sas_ebay_aspects_json', $old_aspects);
                 $msg = '#' . $pid . ' NOT changed: ' . $res->get_error_message();
             } else {
-                $msg = '#' . $pid . ' moved to category ' . $cat . ' (' . ($old_cat ?: 'none') . ' before).';
+                $msg = '#' . $pid . ' moved to category ' . $cat . ' (' . ($old_cat ?: 'none') . ' before)' . ($set ? ', set ' . wp_json_encode($set) : '') . '.';
             }
         }
         $log = (array) get_option('sas_category_set_log', array());
