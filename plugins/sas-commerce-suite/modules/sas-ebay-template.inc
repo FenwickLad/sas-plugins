@@ -19,6 +19,36 @@ final class SAS_Ebay_Template {
         add_action('admin_post_sas_ebay_refresh_drafts', array(__CLASS__, 'admin_refresh'));
         add_action('sas_ebay_refresh_draft', array(__CLASS__, 'refresh_one'), 10, 1);
         add_action('admin_notices', array(__CLASS__, 'review_queue_bar'));
+        add_action('admin_post_sas_ebay_publish_all', array(__CLASS__, 'publish_all'));
+        add_action('sas_ebay_publish_one', array(__CLASS__, 'publish_one'), 10, 1);
+    }
+
+    private static function intake_drafts(): array {
+        $ids = get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => 300, 'fields' => 'ids',
+            'meta_query' => array(array('key' => '_sas_intake_item_id', 'compare' => 'EXISTS'), array('key' => '_sas_ebay_offer_id', 'compare' => 'EXISTS'))));
+        return array_values(array_filter($ids, function ($id) { return get_post_meta($id, '_sas_ebay_status', true) !== 'published'; }));
+    }
+
+    public static function publish_all(): void {
+        if (!current_user_can('manage_woocommerce')) wp_die('Not allowed.');
+        check_admin_referer('sas_ebay_publish_all');
+        $n = 0;
+        foreach (self::intake_drafts() as $pid) {
+            update_post_meta($pid, '_sas_publish_result', 'queued');
+            wp_schedule_single_event(time() + 3 + $n * 6, 'sas_ebay_publish_one', array((int) $pid));
+            $n++;
+        }
+        wp_safe_redirect(add_query_arg(array('page' => 'sas-ebay-review-queue'), admin_url('admin.php')));
+        exit;
+    }
+
+    public static function publish_one($pid): void {
+        $pid = (int) $pid;
+        if (!class_exists('SAS_Ebay_Connector') || get_post_meta($pid, '_sas_ebay_status', true) === 'published') { update_post_meta($pid, '_sas_publish_result', 'ok (already live)'); return; }
+        $p = wc_get_product($pid);
+        if (!$p || ($p->managing_stock() && (int) $p->get_stock_quantity() < 1)) { update_post_meta($pid, '_sas_publish_result', 'skipped: no stock'); return; }
+        $r = SAS_Ebay_Connector::publish_offer($pid);
+        update_post_meta($pid, '_sas_publish_result', is_wp_error($r) ? 'error: ' . $r->get_error_message() : 'ok listing ' . ($r['listingId'] ?? ''));
     }
 
     public static function review_queue_bar(): void {
@@ -32,6 +62,12 @@ final class SAS_Ebay_Template {
             $st = (string) get_post_meta($pid, '_sas_template_status', true);
             if (strpos($st, 'applied') === 0) $ok++; elseif ($st === 'queued') $queued++; else $errs[] = '#' . $pid . ': ' . esc_html(substr($st, 7));
         }
+        $pub = get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => 300, 'fields' => 'ids', 'meta_key' => '_sas_publish_result'));
+        $pok = 0; $pq = 0; $perr = array();
+        foreach ($pub as $pid) { $st = (string) get_post_meta($pid, '_sas_publish_result', true); if (strpos($st, 'ok') === 0) $pok++; elseif ($st === 'queued') $pq++; else $perr[] = '#' . $pid . ' ' . esc_html(get_the_title($pid)) . ': ' . esc_html($st); }
+        $waiting = count(self::intake_drafts());
+        echo '<p>' . ($waiting ? '<a class="button button-primary" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=sas_ebay_publish_all'), 'sas_ebay_publish_all')) . '">Publish all ' . $waiting . ' intake drafts live on eBay</a>' : '') . '</p>';
+        if ($pub) echo '<p>Publishing: ' . $pok . ' live' . ($pq ? ', ' . $pq . ' waiting' : '') . ($perr ? ', <strong>' . count($perr) . ' failed</strong>' : '') . '.</p>' . ($perr ? '<ul style="margin-left:18px;list-style:disc"><li>' . implode('</li><li>', array_slice($perr, 0, 40)) . '</li></ul>' : '');
         if ($all) echo '<p>Template status: ' . $ok . ' updated' . ($queued ? ', ' . $queued . ' waiting' : '') . ($errs ? ', <strong>' . count($errs) . ' failed</strong>' : '') . '.</p>' . ($errs ? '<ul style="margin-left:18px;list-style:disc"><li>' . implode('</li><li>', array_slice($errs, 0, 20)) . '</li></ul>' : '');
         echo '</div>';
     }
