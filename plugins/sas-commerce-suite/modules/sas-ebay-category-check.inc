@@ -153,6 +153,12 @@ final class SAS_Ebay_Category_Check {
         if ($log) echo '<div class="notice notice-info"><p>' . implode('<br>', array_map('esc_html', array_slice($log, 0, 15))) . '</p></div>';
         echo '<p>Change category link: <code>' . esc_html(wp_nonce_url(admin_url('admin-post.php?action=sas_category_set'), 'sas_category_set')) . '&amp;product=ID&amp;cat=CATEGORY</code></p>';
         self::lookup_box();
+        if (!empty($_GET['sas_compat'])) {
+            $cat = preg_replace('/\D/', '', (string) $_GET['sas_compat']);
+            $tree = sas_ebay_taxonomy_tree_id();
+            $res = sas_ebay_taxonomy_get('category_tree/' . rawurlencode($tree) . '/get_compatibility_properties', array('category_id' => $cat));
+            echo '<h2>Compatibility properties for ' . esc_html($cat) . '</h2><pre id="sas-compat">' . esc_html(wp_json_encode(is_wp_error($res) ? $res->get_error_message() . ' ' . wp_json_encode($res->get_error_data()) : $res, JSON_PRETTY_PRINT)) . '</pre>';
+        }
         if (!empty($d['error'])) echo '<div class="notice notice-error"><p>' . esc_html($d['error']) . '</p></div>';
         if (!empty($d['rows'])) {
             echo '<table class="widefat striped" id="sas-cat-table"><thead><tr><th>Item</th><th>Title</th><th>Current category</th><th>Verdict</th><th>eBay suggestions</th><th>Vehicle fitment</th></tr></thead><tbody>';
