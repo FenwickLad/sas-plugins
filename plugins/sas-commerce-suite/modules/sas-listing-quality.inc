@@ -202,31 +202,32 @@ final class SAS_Listing_Quality {
         if ($make === '') return new WP_Error('sas_lq_make', 'Fitment: make "' . $make_want . '" not in eBay\'s list.');
         $model = self::match((string) ($a['model'] ?? ''), self::compat_values($cat, 'Model', array($make_prop => $make)));
         if ($model === '') return new WP_Error('sas_lq_model', 'Fitment: model "' . ($a['model'] ?? '') . '" not found for ' . $make . '.');
-        $base = array(array('name' => $make_prop, 'value' => $make), array('name' => 'Model', 'value' => $model));
-        $rows = array();
         $from = (int) ($a['year_from'] ?? 0); $to = (int) ($a['year_to'] ?? 0);
         if ($to < $from) $to = $from;
+        if (!$year_prop || $from < 1900) { update_post_meta($pid, '_sas_fitment', 'needs a year'); return new WP_Error('sas_lq_year', 'Fitment: no year stated, so no vehicle list was sent (eBay UK needs the year).'); }
         $years = array();
-        if ($year_prop && $from > 1900) {
-            foreach (self::compat_values($cat, $year_prop, array($make_prop => $make, 'Model' => $model)) as $y) { $yi = (int) $y; if ($yi >= $from && $yi <= $to) $years[] = $y; }
-        }
+        foreach (self::compat_values($cat, $year_prop, array($make_prop => $make, 'Model' => $model)) as $y) { $yi = (int) $y; if ($yi >= $from && $yi <= $to) $years[] = $y; }
+        if (!$years) return new WP_Error('sas_lq_year', 'Fitment: eBay lists no ' . $make . ' ' . $model . ' for ' . $from . ($to > $from ? '–' . $to : '') . '.');
+        // eBay UK shows fitment only for complete vehicles: expand each year through the remaining properties.
         $variant = trim((string) ($a['variant'] ?? ''));
+        $levels = array_values(array_diff($props, array($make_prop, 'Model', $year_prop)));
+        $rows = array();
+        $expand = function (array $filter, array $left) use (&$expand, &$rows, $cat, $variant, $type_prop) {
+            if (count($rows) >= 150) return;
+            if (!$left) { $row = array(); foreach ($filter as $k => $v) $row[] = array('name' => $k, 'value' => $v); $rows[] = $row; return; }
+            $prop = array_shift($left);
+            $vals = self::compat_values($cat, $prop, $filter);
+            if ($prop === $type_prop && $variant !== '') {
+                $keep = array();
+                foreach ($vals as $t) foreach (preg_split('/[\s,]+/', $variant) as $v) if ($v !== '' && stripos($t, $v) !== false) { $keep[] = $t; break; }
+                if ($keep) $vals = $keep;
+            }
+            if (!$vals) { $expand($filter, $left); return; }
+            foreach ($vals as $v) { $f = $filter; $f[$prop] = $v; $expand($f, $left); if (count($rows) >= 150) return; }
+        };
+        foreach ($years as $y) $expand(array($make_prop => $make, 'Model' => $model, $year_prop => $y), $levels);
         $types = array();
-        if ($type_prop && $variant !== '') {
-            $filter = array($make_prop => $make, 'Model' => $model);
-            if (count($years) === 1) $filter[$year_prop] = $years[0];
-            foreach (self::compat_values($cat, $type_prop, $filter) as $t) {
-                foreach (preg_split('/[\s,]+/', $variant) as $v) { if ($v !== '' && stripos($t, $v) !== false) { $types[$t] = 1; break; } }
-            }
-        }
-        foreach ($years ?: array('') as $y) {
-            foreach (array_keys($types) ?: array('') as $t) {
-                $row = $base;
-                if ($y !== '') $row[] = array('name' => $year_prop, 'value' => $y);
-                if ($t !== '') $row[] = array('name' => $type_prop, 'value' => $t);
-                $rows[] = $row;
-            }
-        }
+        foreach ($rows as $row) foreach ($row as $c) if ($c['name'] === $type_prop) $types[$c['value']] = 1;
         $body = array('compatibleProducts' => array_map(function ($props) { return array('compatibilityProperties' => $props); }, array_slice($rows, 0, 200)));
         $sku = $p->get_sku() ?: ('SAS-' . $pid);
         $token = SAS_Ebay_Connector::get_access_token();
@@ -240,6 +241,11 @@ final class SAS_Listing_Quality {
         if ($code >= 300) {
             $b = json_decode(wp_remote_retrieve_body($res), true);
             return new WP_Error('sas_lq_compat', 'Fitment not accepted by eBay: ' . ($b['errors'][0]['longMessage'] ?? $b['errors'][0]['message'] ?? 'HTTP ' . $code));
+        }
+        $offer = (string) get_post_meta($pid, '_sas_ebay_offer_id', true);
+        if ($offer !== '' && get_post_meta($pid, '_sas_ebay_status', true) === 'published') {
+            wp_remote_post('https://api.ebay.com/sell/inventory/v1/offer/' . rawurlencode($offer) . '/publish', array('timeout' => 40,
+                'headers' => array('Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json', 'Content-Language' => 'en-GB', 'Accept' => 'application/json')));
         }
         $line = $make . ' ' . $model . ($types ? ' (' . implode(', ', array_keys($types)) . ')' : '') . ($from ? ' ' . $from . ($to > $from ? '–' . $to : '') : '') . ' – ' . count($rows) . ' row(s)';
         update_post_meta($pid, '_sas_fitment', $line);
