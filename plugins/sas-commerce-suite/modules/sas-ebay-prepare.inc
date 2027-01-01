@@ -14,7 +14,8 @@ final class SAS_Ebay_Prepare {
 
     /** Estimated drop-off courier prices (inc VAT) by packed weight, used until live Shipping Finder quotes are available. */
     const TARIFF = array(2 => 6.95, 5 => 9.95, 10 => 11.95, 15 => 13.95, 20 => 15.95, 30 => 21.95);
-    const PALLET_ESTIMATE = 95.00;
+    // Pallet2Ship cheapest half pallet DH2 -> London (long-haul worst case), inc VAT, Jan 2027. Override with option sas_pallet_base_cost.
+    const PALLET_ESTIMATE = 123.65;
 
     public static function init(): void {
         add_action(self::HOOK, array(__CLASS__, 'run'), 10, 1);
@@ -143,13 +144,19 @@ final class SAS_Ebay_Prepare {
             // 5. Postage: estimate + markup (confirm with Shipping Finder once API keys are in).
             $markup = class_exists('SAS_Shipping_Finder') ? SAS_Shipping_Finder::markup() : 25.0;
             if ($pallet) {
-                $cost = self::PALLET_ESTIMATE;
+                // Pallet2Ship cheapest (TPN Economy) DH2 -> London, inc VAT, Jan 2027: quarter/half £123.65, full £127.87.
+                $rates = wp_parse_args((array) get_option('sas_pallet_rates', array()), array('half' => self::PALLET_ESTIMATE, 'full' => 127.87));
+                $tall = max($dims[2], 0);
+                $tier = ($kg > 600 || $tall > 110) ? 'full' : 'half';
+                $cost = (float) $rates[$tier];
+                update_post_meta($product_id, '_sas_pallet_tier', $tier);
+                update_post_meta($product_id, '_sas_pallet', 1);
                 if (function_exists('sas_elg_fulfilment_policies')) {
                     foreach (sas_elg_fulfilment_policies() as $pid => $p) {
                         if (stripos($p['name'], 'pallet') !== false) { update_post_meta($product_id, '_sas_ebay_fulfillment_policy_id', $pid); break; }
                     }
                 }
-                $warn[] = 'Pallet item: postage is a placeholder. Get a pallet quote before publishing.';
+                $log[] = 'Pallet item: SAS Pallet Delivery ' . ($tier === 'full' ? 'full pallet' : 'up to half pallet') . ' rate applied (UK mainland).';
             } else {
                 $cost = 0;
                 foreach (self::TARIFF as $max => $price) { if ($kg <= $max) { $cost = $price; break; } }

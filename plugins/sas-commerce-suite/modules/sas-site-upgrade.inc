@@ -409,7 +409,8 @@ class SAS_Site_Upgrade {
         if (!$url && ($lid = get_post_meta($pid, '_sas_ebay_listing_id', true)) && preg_match('/(\d{10,})/', (string) $lid, $m)) $url = 'https://www.ebay.co.uk/itm/' . $m[1];
         echo '<ul class="sas-facts">';
         if ($cond) echo '<li><strong>Condition</strong><span>' . esc_html($cond) . '</span></li>';
-        echo '<li><strong>Delivery</strong><span>' . ($post !== '' ? 'UK delivery £' . esc_html(number_format((float) $post, 2)) . ' · dispatched within 3 working days' : 'Delivery quoted after order') . '</span></li>';
+        $pal = get_post_meta($pid, '_sas_pallet', true);
+        echo '<li><strong>Delivery</strong><span>' . ($post !== '' ? ($pal ? 'Pallet delivery £' : 'UK delivery £') . esc_html(number_format((float) $post, 2)) . ' · dispatched within 3 working days' . ($pal ? ' (UK mainland; Highlands, islands &amp; NI quoted)' : '') : 'Delivery quoted after order') . '</span></li>';
         echo '<li><strong>Collection</strong><span>Free collection from Chester-le-Street by arrangement</span></li>';
         $rtn = get_post_meta($pid, '_sas_returns_policy', true) === '14_buyer' ? '14-day returns · buyer pays return delivery' : '30-day returns · free return postage';
         echo '<li><strong>Returns</strong><span>' . esc_html($rtn) . ' · <a href="' . esc_url(home_url('/terms-conditions/')) . '">see terms</a></span></li>';
@@ -435,6 +436,36 @@ body.single-product div.product .summary::before{content:none!important;display:
 .sas-catchips a{padding:7px 12px;border:1px solid #cdd7ed;border-radius:999px;color:#0b1f5e;text-decoration:none;font-size:.88rem;background:#fff}
 .sas-catchips a.on,.sas-catchips a:hover{background:#0b1f5e;color:#fff;border-color:#0b1f5e}
 .sas-catchips span{opacity:.65;font-size:.8em}
+/* My Account */
+body.woocommerce-account main{max-width:1100px;margin:0 auto;padding:24px 16px 48px}
+body.woocommerce-account h1{color:#0b1f5e;font-weight:800;letter-spacing:-.02em}
+body.woocommerce-account .u-columns.col2-set{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+body.woocommerce-account .u-columns .col-1,body.woocommerce-account .u-columns .col-2{width:auto!important;float:none!important;max-width:none}
+body.woocommerce-account .u-columns h2{color:#0b1f5e;font-size:1.35rem;margin:0 0 12px}
+body.woocommerce-account form.woocommerce-form-login,body.woocommerce-account form.woocommerce-form-register,body.woocommerce-account form.woocommerce-ResetPassword,body.woocommerce-account .woocommerce-MyAccount-content{background:#fff;border:1px solid #dde3ec;border-top:5px solid #0b1f5e;border-radius:6px;padding:24px;margin:0;box-shadow:0 8px 24px rgba(11,31,94,.06)}
+body.woocommerce-account .woocommerce form .input-text,body.woocommerce-account input[type=text],body.woocommerce-account input[type=email],body.woocommerce-account input[type=password],body.woocommerce-account input[type=tel],body.woocommerce-account select{width:100%;padding:11px 12px;border:1px solid #cdd7ed;border-radius:6px;font-size:1rem;background:#fff}
+body.woocommerce-account .woocommerce-Button,body.woocommerce-account button.button,body.woocommerce-account .button{background:#0b1f5e!important;color:#fff!important;border:0!important;border-radius:6px!important;padding:12px 22px!important;font-weight:700!important}
+body.woocommerce-account .woocommerce-Button:hover,body.woocommerce-account .button:hover{background:#071747!important}
+body.woocommerce-account .lost_password a,body.woocommerce-account .woocommerce-MyAccount-content a:not(.button){color:#0b1f5e;font-weight:600}
+body.woocommerce-account .woocommerce{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}
+body.woocommerce-account .woocommerce>.u-columns,body.woocommerce-account .woocommerce>form,body.woocommerce-account .woocommerce>.woocommerce-notices-wrapper{flex:1 1 100%}
+body.woocommerce-account .woocommerce-MyAccount-navigation{flex:0 0 240px;width:auto!important;float:none!important}
+body.woocommerce-account .woocommerce-MyAccount-navigation ul{list-style:none;margin:0;padding:0;background:#fff;border:1px solid #dde3ec;border-radius:6px;overflow:hidden}
+body.woocommerce-account .woocommerce-MyAccount-navigation li{margin:0;border-top:1px solid #eef1f6}
+body.woocommerce-account .woocommerce-MyAccount-navigation li:first-child{border-top:0}
+body.woocommerce-account .woocommerce-MyAccount-navigation a{display:block;padding:12px 16px;color:#0b1f5e;text-decoration:none;font-weight:600}
+body.woocommerce-account .woocommerce-MyAccount-navigation li.is-active a,body.woocommerce-account .woocommerce-MyAccount-navigation a:hover{background:#0b1f5e;color:#fff}
+body.woocommerce-account .woocommerce-MyAccount-content{flex:1 1 400px;width:auto!important;float:none!important}
+body.woocommerce-account table.shop_table{border:1px solid #dde3ec;border-radius:6px;border-collapse:separate;overflow:hidden}
+body.woocommerce-account table.shop_table th{background:#f3f5f9;color:#0b1f5e}
+body.woocommerce-account .woocommerce-Addresses{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+body.woocommerce-account .woocommerce-Address{width:auto!important;float:none!important;background:#f7f8fb;border:1px solid #dde3ec;border-radius:6px;padding:16px}
+@media (max-width:767px){
+ body.woocommerce-account .u-columns.col2-set,body.woocommerce-account .woocommerce-Addresses{grid-template-columns:1fr}
+ body.woocommerce-account .woocommerce-MyAccount-navigation{flex:1 1 100%}
+ body.woocommerce-account .woocommerce-MyAccount-navigation ul{display:flex;flex-wrap:wrap}
+ body.woocommerce-account .woocommerce-MyAccount-navigation li{border-top:0;border-right:1px solid #eef1f6;flex:1 1 50%}
+}
 @media (max-width:767px){
  body.woocommerce-cart main,body.woocommerce-checkout main{overflow-x:hidden}
  body.woocommerce-cart .wp-block-woocommerce-cart,body.woocommerce-checkout .wp-block-woocommerce-checkout,body.woocommerce-cart .woocommerce,body.woocommerce-checkout .woocommerce{width:auto!important;max-width:100%!important;margin-left:0!important;margin-right:0!important;padding-left:14px!important;padding-right:14px!important;box-sizing:border-box!important;transform:none!important;left:auto!important}
