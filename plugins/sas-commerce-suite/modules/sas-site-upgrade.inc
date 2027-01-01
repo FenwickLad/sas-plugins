@@ -422,6 +422,14 @@ class SAS_Site_Upgrade {
     public static function front_css() {
         if (is_admin()) return; ?>
 <style id="sas-site-upgrade">
+/* product cards: equal heights, aligned titles, prices and buttons */
+ul.products li.product{display:flex!important;flex-direction:column!important;height:100%}
+ul.products li.product>a.woocommerce-LoopProduct-link{display:flex!important;flex-direction:column!important;flex:1 1 auto!important}
+ul.products li.product a.woocommerce-LoopProduct-link img{width:100%!important;aspect-ratio:1/1;object-fit:cover;height:auto!important}
+ul.products li.product .woocommerce-loop-product__title{flex:1 1 auto!important;display:-webkit-box!important;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-height:calc(3 * 1.3em);line-height:1.3!important;padding-left:var(--sas-card-pad,18px)!important;padding-right:var(--sas-card-pad,18px)!important}
+ul.products li.product a.woocommerce-LoopProduct-link .price{margin-top:auto!important;margin-left:0!important;margin-right:0!important;padding-left:var(--sas-card-pad,18px)!important;padding-right:var(--sas-card-pad,18px)!important}
+ul.products li.product>a.button,ul.products li.product>.added_to_cart{margin-top:14px!important}
+ul.products li.product>a.button{margin-left:var(--sas-card-pad,18px)!important;margin-right:var(--sas-card-pad,18px)!important}
 body.single-product div.product .summary::before{content:none!important;display:none!important}
 .sas-facts{list-style:none;margin:18px 0;padding:0;border:1px solid #dde3ec;border-radius:6px;overflow:hidden;font-size:.95rem}
 .sas-facts li{display:flex;gap:12px;padding:10px 14px;border-top:1px solid #eef1f6;margin:0}

@@ -21,6 +21,7 @@ class SAS_Growth {
         add_action('sas_growth_feedback', array(__CLASS__, 'refresh_feedback'));
         add_action('init', array(__CLASS__, 'schedule'));
         add_action('init', array(__CLASS__, 'migrate'), 40);
+        add_shortcode('sas_featured', array(__CLASS__, 'featured'));
         add_action('woocommerce_email_after_order_table', array(__CLASS__, 'email_note'), 20, 4);
     }
 
@@ -179,7 +180,46 @@ class SAS_Growth {
     }
 
     /* ---------- one-time fixes ---------- */
+    /* Featured block: products starred in WooCommerce first, topped up with the highest-value in-stock items. */
+    public static function featured($atts) {
+        $a = shortcode_atts(array('limit' => 8, 'columns' => 4), $atts);
+        $limit = max(1, (int) $a['limit']);
+        $base = array('status' => 'publish', 'stock_status' => 'instock', 'type' => array('simple', 'variable'), 'visibility' => 'catalog', 'return' => 'ids');
+        $ids = array();
+        $star = function_exists('wc_get_featured_product_ids') ? wc_get_featured_product_ids() : array();
+        if ($star) $ids = wc_get_products($base + array('include' => $star, 'limit' => $limit, 'orderby' => 'date', 'order' => 'DESC'));
+        if (count($ids) < $limit) {
+            $more = wc_get_products($base + array('limit' => $limit * 3, 'orderby' => 'meta_value_num', 'meta_key' => '_price', 'order' => 'DESC', 'exclude' => $ids));
+            foreach ($more as $m) { if (count($ids) >= $limit) break; if (has_post_thumbnail($m)) $ids[] = $m; }
+        }
+        if (!$ids) return do_shortcode('[products limit="' . $limit . '" columns="' . (int) $a['columns'] . '" orderby="date" order="DESC"]');
+        return do_shortcode('[products ids="' . implode(',', array_map('intval', $ids)) . '" limit="' . $limit . '" columns="' . (int) $a['columns'] . '" orderby="post__in"]');
+    }
+
     public static function migrate() {
+        if (!get_option('sas_growth_featured_20270102')) {
+            update_option('sas_growth_featured_20270102', 1, false);
+            $front = (int) get_option('page_on_front'); $done = 0;
+            $raw = (string) get_post_meta($front, '_elementor_data', true);
+            $data = $raw ? json_decode($raw, true) : null;
+            if (is_array($data)) {
+                $walk = function (&$els) use (&$walk, &$done) {
+                    foreach ($els as &$e) {
+                        if (isset($e['settings']['html']) && stripos($e['settings']['html'], 'Featured Assets') !== false) {
+                            $n = preg_replace('/\[products limit="8" columns="4" orderby="date" order="DESC"[^\]]*\]/', '[sas_featured limit="8" columns="4"]', $e['settings']['html'], 1, $c);
+                            if ($c) { $e['settings']['html'] = $n; $done++; }
+                        }
+                        if (!empty($e['elements'])) $walk($e['elements']);
+                    }
+                };
+                $walk($data);
+                if ($done) {
+                    update_post_meta($front, '_elementor_data', wp_slash(wp_json_encode($data)));
+                    if (class_exists('\Elementor\Plugin')) { try { \Elementor\Plugin::$instance->files_manager->clear_cache(); } catch (Throwable $e) {} }
+                }
+            }
+            if (class_exists('SAS_Site_Upgrade')) SAS_Site_Upgrade::log('Homepage featured block: ' . ($done ? 'now shows starred products, topped up with highest-value stock.' : 'shortcode not found, unchanged.'));
+        }
         if (!get_option('sas_growth_emails_20270101')) {
             update_option('sas_growth_emails_20270101', 1, false);
             update_option('woocommerce_email_base_color', '#0b1f5e');
