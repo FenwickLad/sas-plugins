@@ -311,11 +311,26 @@ final class SAS_Shipping_Finder {
 
     private static function packlink(array $q) {
         $key = self::get('pl_key'); if ($key === '' || $q['type'] === 'pallet') return null;
-        $params = array('from[country]' => 'GB', 'from[zip]' => $q['from_postcode'], 'to[country]' => strtoupper($q['country']), 'to[zip]' => $q['postcode'],
-            'packages[0][weight]' => (float) $q['weight'], 'packages[0][length]' => (int) ceil($q['length']), 'packages[0][width]' => (int) ceil($q['width']), 'packages[0][height]' => (int) ceil($q['height']));
-        $r = self::http('GET', 'https://api.packlink.com/v1/services?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986), array('Authorization' => $key, 'Accept' => 'application/json'));
-        if (is_wp_error($r)) return $r;
-        if ($r['code'] >= 300 || !is_array($r['json'])) return new WP_Error('pl', 'HTTP ' . $r['code'] . ': ' . substr($r['raw'], 0, 300), $r['raw']);
+        $to_c = strtoupper($q['country']);
+        $pc = function ($p, $mode) {
+            $p = strtoupper(preg_replace('/\s+/', '', (string) $p));
+            if ($mode === 'nospace') return $p;
+            if ($mode === 'outward') return strlen($p) > 3 ? substr($p, 0, -3) : $p;
+            return strlen($p) > 3 ? substr($p, 0, -3) . ' ' . substr($p, -3) : $p;
+        };
+        $r = null; $tried = array();
+        foreach (array(array('GB', 'space'), array('GB', 'nospace'), array('GB', 'outward'), array('UK', 'space')) as $v) {
+            list($cc, $mode) = $v;
+            $params = array('from[country]' => $cc, 'from[zip]' => $pc($q['from_postcode'], $mode), 'to[country]' => ($to_c === 'GB' ? $cc : $to_c), 'to[zip]' => ($to_c === 'GB' ? $pc($q['postcode'], $mode) : $q['postcode']),
+                'packages[0][weight]' => round((float) $q['weight'], 2), 'packages[0][length]' => (int) ceil($q['length']), 'packages[0][width]' => (int) ceil($q['width']), 'packages[0][height]' => (int) ceil($q['height']),
+                'sortBy' => 'totalPrice', 'source' => 'PRO');
+            $r = self::http('GET', 'https://api.packlink.com/v1/services?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986), array('Authorization' => $key, 'Accept' => 'application/json'));
+            if (is_wp_error($r)) return $r;
+            $tried[] = $cc . '/' . $mode . '=' . $r['code'];
+            if ($r['code'] === 401 || $r['code'] === 403) break;
+            if ($r['code'] < 300 && is_array($r['json'])) { update_option('sas_pl_format', $cc . '/' . $mode, false); break; }
+        }
+        if ($r['code'] >= 300 || !is_array($r['json'])) return new WP_Error('pl', 'HTTP ' . $r['code'] . ' (' . implode(', ', $tried) . '): ' . substr($r['raw'], 0, 300), $r['raw']);
         $out = array();
         foreach ($r['json'] as $s) {
             if (!is_array($s)) continue;
