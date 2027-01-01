@@ -359,3 +359,28 @@ add_action('init', function () {
     wp_schedule_single_event(time() + 30, 'sas_ebay_refresh_draft', array($pid));
     update_option('sas_fix_1095b_20270101', array('time' => current_time('mysql'), 'state' => 'done, eBay resend queued'), false);
 }, 100);
+
+/* One-time (1 Jan 2027): #1095 description still said fitment was unconfirmed; Marc confirmed 2007 Defender 110 Puma TDCi. */
+function sas_fix_1095_text($t) {
+    $t = (string) $t;
+    $t = preg_replace('/described as Land Rover driver and passenger side/i', 'removed from a 2007 Land Rover Defender 110 Puma TDCi, driver and passenger side', $t);
+    $t = preg_replace('/The Land Rover model, years of fitment and part numbers have not been confirmed\.\s*/i', 'Removed from a 2007 Land Rover Defender 110 Puma TDCi. Part numbers have not been checked, so ', $t);
+    $t = preg_replace('/Model fitment is unconfirmed, so please compare with your original parts\./i', 'Removed from a 2007 Land Rover Defender 110 Puma TDCi; please compare with your original parts.', $t);
+    $t = str_replace('so Please compare', 'so please compare', $t);
+    return $t;
+}
+add_action('init', function () {
+    if (get_option('sas_fix_1095c_20270101')) return;
+    update_option('sas_fix_1095c_20270101', array('time' => current_time('mysql'), 'state' => 'started'), false);
+    $pid = 1095;
+    if (get_post_type($pid) !== 'product') return;
+    $p = get_post($pid);
+    wp_update_post(array('ID' => $pid, 'post_content' => sas_fix_1095_text($p->post_content), 'post_excerpt' => sas_fix_1095_text($p->post_excerpt)));
+    $r = get_post_meta($pid, '_sas_ai_result', true);
+    if (is_array($r) && is_array($r['listing'] ?? null)) {
+        foreach (array('short_description', 'full_description', 'condition_summary') as $k) if (isset($r['listing'][$k])) $r['listing'][$k] = sas_fix_1095_text($r['listing'][$k]);
+        update_post_meta($pid, '_sas_ai_result', $r);
+    }
+    wp_schedule_single_event(time() + 30, 'sas_ebay_refresh_draft', array($pid));
+    update_option('sas_fix_1095c_20270101', array('time' => current_time('mysql'), 'state' => 'done'), false);
+}, 101);
