@@ -52,7 +52,7 @@ class SAS_Growth {
     /* ---------- Google Merchant Center feed ---------- */
     public static function feed() {
         if (($_GET['sas_feed'] ?? '') !== 'google' || !function_exists('wc_get_products')) return;
-        $ids = wc_get_products(array('status' => 'publish', 'limit' => -1, 'return' => 'ids', 'stock_status' => 'instock', 'visibility' => 'catalog'));
+        $ids = wc_get_products(array('status' => 'publish', 'limit' => -1, 'return' => 'ids', 'stock_status' => 'instock'));
         nocache_headers();
         header('Content-Type: application/xml; charset=utf-8');
         $x = function ($s) { return htmlspecialchars((string) $s, ENT_XML1 | ENT_QUOTES, 'UTF-8'); };
@@ -60,7 +60,7 @@ class SAS_Growth {
         echo '<title>' . $x(get_bloginfo('name')) . '</title><link>' . $x(home_url('/')) . '</link><description>Specialist Auction Services product feed</description>';
         foreach ($ids as $id) {
             $p = wc_get_product($id);
-            if (!$p || $p->is_type('external') || (float) $p->get_price() <= 0) continue;
+            if (!$p || $p->is_type('external') || (float) $p->get_price() <= 0 || $p->get_catalog_visibility() === 'hidden') continue;
             $img = wp_get_attachment_url((int) $p->get_image_id());
             if (!$img) continue;
             $desc = self::plain($p->get_short_description() ?: $p->get_description(), 4900);
