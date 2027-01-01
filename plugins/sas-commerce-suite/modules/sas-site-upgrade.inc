@@ -34,6 +34,11 @@ class SAS_Site_Upgrade {
         }, 62);
         add_action('init', array(__CLASS__, 'maybe_migrate'), 30);
         add_action('init', array(__CLASS__, 'clean_old_descriptions'), 31);
+        add_action('init', function () {
+            if (get_option('sas_returns_20270101')) return;
+            update_option('sas_returns_20270101', 1, false);
+            foreach (array(77, 79) as $id) update_post_meta($id, '_sas_returns_policy', '14_buyer');
+        }, 32);
         add_action('sas_site_upgrade_step', array(__CLASS__, 'run_step'));
         add_action('sas_classify_one', array(__CLASS__, 'classify_one'));
         add_action('transition_post_status', array(__CLASS__, 'on_publish'), 20, 3);
@@ -406,7 +411,8 @@ class SAS_Site_Upgrade {
         if ($cond) echo '<li><strong>Condition</strong><span>' . esc_html($cond) . '</span></li>';
         echo '<li><strong>Delivery</strong><span>' . ($post !== '' ? 'UK delivery £' . esc_html(number_format((float) $post, 2)) . ' · dispatched within 3 working days' : 'Delivery quoted after order') . '</span></li>';
         echo '<li><strong>Collection</strong><span>Free collection from Chester-le-Street by arrangement</span></li>';
-        echo '<li><strong>Returns</strong><span>30-day returns · <a href="' . esc_url(home_url('/terms-conditions/')) . '">see terms</a></span></li>';
+        $rtn = get_post_meta($pid, '_sas_returns_policy', true) === '14_buyer' ? '14-day returns · buyer pays return delivery' : '30-day returns · free return postage';
+        echo '<li><strong>Returns</strong><span>' . esc_html($rtn) . ' · <a href="' . esc_url(home_url('/terms-conditions/')) . '">see terms</a></span></li>';
         echo '<li><strong>VAT</strong><span>' . (sas_price_excludes_vat($product->get_price()) ? 'Price excludes VAT — 20% VAT (£' . esc_html(number_format((float) $product->get_price() * 0.2, 2)) . ') is added at checkout' : 'Price includes VAT — no VAT added at checkout') . '</span></li>';
         if ($url) echo '<li class="sas-ebay"><strong>Also on eBay</strong><span><a href="' . esc_url($url) . '" target="_blank" rel="noopener">View this item on eBay ↗</a></span></li>';
         echo '</ul>';
