@@ -411,6 +411,9 @@ body.single-product div.product .summary::before{content:none!important;display:
 .sas-catchips a.on,.sas-catchips a:hover{background:#0b1f5e;color:#fff;border-color:#0b1f5e}
 .sas-catchips span{opacity:.65;font-size:.8em}
 @media (max-width:767px){
+ body.woocommerce-cart main,body.woocommerce-checkout main{overflow-x:hidden}
+ body.woocommerce-cart .wp-block-woocommerce-cart,body.woocommerce-checkout .wp-block-woocommerce-checkout,body.woocommerce-cart .woocommerce,body.woocommerce-checkout .woocommerce{width:auto!important;max-width:100%!important;margin-left:0!important;margin-right:0!important;padding-left:14px!important;padding-right:14px!important;box-sizing:border-box!important;transform:none!important;left:auto!important}
+ body.woocommerce-cart .wc-block-cart,body.woocommerce-checkout .wc-block-checkout{margin:0!important;max-width:100%!important}
  .home ul.products{display:grid!important;grid-template-columns:1fr 1fr!important;gap:12px!important}
  .home ul.products li.product{width:auto!important;margin:0!important}
  .home ul.products li.product img{aspect-ratio:1/1;object-fit:cover}
