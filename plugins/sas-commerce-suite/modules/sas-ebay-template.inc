@@ -256,6 +256,10 @@ final class SAS_Ebay_Template {
         $t = preg_replace('#\b[a-z0-9-]+\.(?:com|co\.uk|uk|net|org|shop|store|io)\b#i', '', $t);
         $t = preg_replace('#(?<!\d)(?:\+44\s?|0)\d{2,4}[\s-]?\d{3,4}[\s-]?\d{3,4}(?!\d)#', '', $t);
         $t = preg_replace('#\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b#', '', $t);
+        // Drop the AI's internal certainty notes, e.g. "(operator-stated, not verified from photos)".
+        $t = preg_replace('/\s*\((?:[^()]*\b(?:operator[- ]stated|not verified|unverified|unconfirmed|needs review|to be confirmed)\b[^()]*)\)/i', '', $t);
+        $t = preg_replace('/\s*\boperator[- ]stated\b,?/i', '', $t);
+        $t = str_replace(array('()', ' ,', ' .'), array('', ',', '.'), $t);
         return trim(preg_replace('/\s{2,}/', ' ', $t));
     }
 
@@ -384,3 +388,22 @@ add_action('init', function () {
     wp_schedule_single_event(time() + 30, 'sas_ebay_refresh_draft', array($pid));
     update_option('sas_fix_1095c_20270101', array('time' => current_time('mysql'), 'state' => 'done'), false);
 }, 101);
+
+/* One-time (1 Jan 2027, Marc approved): remove the repeated "Removed from..." sentence in #1095's summary, then resend
+   every intake listing so the AI certainty notes ("operator-stated, not verified...") disappear from eBay descriptions. */
+add_action('init', function () {
+    if (get_option('sas_tidy_20270101b')) return;
+    update_option('sas_tidy_20270101b', array('time' => current_time('mysql'), 'state' => 'started'), false);
+    $dup = ' Removed from a 2007 Land Rover Defender 110 Puma TDCi; please compare with your original parts.';
+    if (get_post_type(1095) === 'product') {
+        $p = get_post(1095);
+        wp_update_post(array('ID' => 1095, 'post_excerpt' => str_replace($dup, ' Please compare with your original parts.', (string) $p->post_excerpt)));
+        $r = get_post_meta(1095, '_sas_ai_result', true);
+        if (is_array($r) && isset($r['listing']['short_description'])) { $r['listing']['short_description'] = str_replace($dup, ' Please compare with your original parts.', $r['listing']['short_description']); update_post_meta(1095, '_sas_ai_result', $r); }
+    }
+    $ids = get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids',
+        'meta_query' => array(array('key' => '_sas_intake_item_id', 'compare' => 'EXISTS'), array('key' => '_sas_ebay_offer_id', 'compare' => 'EXISTS'))));
+    $n = 0;
+    foreach ($ids as $pid) { wp_schedule_single_event(time() + 20 + $n * 8, 'sas_ebay_refresh_draft', array((int) $pid)); update_post_meta($pid, '_sas_template_status', 'queued'); $n++; }
+    update_option('sas_tidy_20270101b', array('time' => current_time('mysql'), 'queued' => $n), false);
+}, 102);
