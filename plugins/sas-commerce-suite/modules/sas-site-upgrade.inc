@@ -28,6 +28,7 @@ class SAS_Site_Upgrade {
             add_submenu_page('woocommerce', 'SAS Site Upgrade', 'SAS Site Upgrade', 'manage_woocommerce', 'sas-site-upgrade', array(__CLASS__, 'page'));
         }, 62);
         add_action('init', array(__CLASS__, 'maybe_migrate'), 30);
+        add_action('init', array(__CLASS__, 'clean_old_descriptions'), 31);
         add_action('sas_site_upgrade_step', array(__CLASS__, 'run_step'));
         add_action('sas_classify_one', array(__CLASS__, 'classify_one'));
         add_action('transition_post_status', array(__CLASS__, 'on_publish'), 20, 3);
@@ -251,6 +252,34 @@ class SAS_Site_Upgrade {
             if ($sc !== '' && (float) $sc > 0) update_post_meta($pid, '_sas_ebay_shipping_cost', wc_format_decimal($sc, 2));
         }
         return ($was_external ? 'converted to a website product' : 'linked') . ' — website £' . $p->get_regular_price() . ', eBay £' . number_format($ebay_price, 2) . ', stock ' . max(1, $avail);
+    }
+
+    /* Website copies of the old hand-made eBay descriptions: drop the eBay-only bits. */
+    public static function clean_old_descriptions() {
+        if (get_option('sas_clean_olddesc_20270101')) return;
+        update_option('sas_clean_olddesc_20270101', current_time('mysql'), false);
+        foreach (array(946, 948, 950, 77, 79) as $pid) {
+            $p = wc_get_product($pid); if (!$p) continue;
+            $d = $p->get_description(); $o = $d;
+            if (class_exists('DOMDocument') && $d !== '') {
+                $doc = new DOMDocument(); libxml_use_internal_errors(true);
+                $doc->loadHTML('<?xml encoding="utf-8"?><div id="sasroot">' . $d . '</div>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+                $xp = new DOMXPath($doc);
+                $kill = array();
+                foreach ($xp->query('//div') as $div) {
+                    $t = trim(preg_replace('/\s+/', ' ', $div->textContent));
+                    if (stripos($t, 'VAT INFORMATION') === 0 && strlen($t) < 400) $kill[] = $div;
+                    elseif ($xp->query('./img[contains(@src,"specialist-auction-services-logo")]', $div)->length) $kill[] = $div;
+                }
+                foreach ($kill as $k) if ($k->parentNode) $k->parentNode->removeChild($k);
+                $root = $doc->getElementById('sasroot'); $out = '';
+                foreach ($root->childNodes as $c) $out .= $doc->saveHTML($c);
+                $d = $out;
+            }
+            $d = preg_replace('/through eBay Messages|via eBay Messages|using eBay Messages/i', 'via our Contact page', $d);
+            $d = str_ireplace(array('Please message us through eBay', 'message us on eBay'), array('Please contact us', 'contact us'), $d);
+            if ($d !== $o) { $p->set_description(wp_kses_post($d)); $p->save(); self::log('#' . $pid . ': website description tidied (eBay VAT box, logo header and eBay Messages wording removed).'); }
+        }
     }
 
     /* ---------- website sale -> eBay quantity (hand-made listings) ---------- */
