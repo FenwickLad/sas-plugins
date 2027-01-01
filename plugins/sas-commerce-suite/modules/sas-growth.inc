@@ -79,7 +79,7 @@ class SAS_Growth {
             if ($b) echo '<g:brand>' . $x($b) . '</g:brand>';
             echo '<g:identifier_exists>no</g:identifier_exists>';
             $terms = get_the_terms($id, 'product_cat');
-            if ($terms && !is_wp_error($terms)) echo '<g:product_type>' . $x($terms[0]->name) . '</g:product_type>';
+            if ($terms && !is_wp_error($terms)) echo '<g:product_type>' . $x(html_entity_decode($terms[0]->name, ENT_QUOTES, 'UTF-8')) . '</g:product_type>';
             $ship = get_post_meta($id, '_sas_ebay_shipping_cost', true);
             if ($ship !== '') echo '<g:shipping><g:country>GB</g:country><g:service>UK delivery</g:service><g:price>' . number_format((float) $ship, 2, '.', '') . ' GBP</g:price></g:shipping>';
             if ($w = $p->get_weight()) echo '<g:shipping_weight>' . $x($w) . ' kg</g:shipping_weight>';
