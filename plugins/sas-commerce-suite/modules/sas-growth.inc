@@ -13,7 +13,7 @@ class SAS_Growth {
     const SELLER = 'specialist-auction-services_._com';
 
     public static function init() {
-        add_action('init', array(__CLASS__, 'feed'), 5);
+        add_action('wp_loaded', array(__CLASS__, 'feed'), 20);
         add_action('wp_head', array(__CLASS__, 'meta'), 2);
         add_filter('woocommerce_structured_data_product', array(__CLASS__, 'schema'), 10, 2);
         add_action('woocommerce_single_product_summary', array(__CLASS__, 'trust'), 26);
