@@ -181,6 +181,8 @@ final class SAS_Ebay_Template {
 
         $cond_code = (string) get_post_meta($pid, '_sas_ebay_condition', true);
         $cond_label = array('NEW' => 'New', 'LIKE_NEW' => 'Like New', 'NEW_OTHER' => 'New (Other)', 'USED_EXCELLENT' => 'Used – Excellent', 'USED_VERY_GOOD' => 'Used – Very Good', 'USED_GOOD' => 'Used – Good', 'USED_ACCEPTABLE' => 'Used – Acceptable', 'FOR_PARTS_OR_NOT_WORKING' => 'For Parts / Untested')[$cond_code] ?? 'Used';
+        $cond_override = trim((string) get_post_meta($pid, '_sas_condition_label', true));
+        if ($cond_override !== '') $cond_label = $cond_override;
         $qty = max(1, (int) $p->get_stock_quantity());
         $brand = trim((string) ($ident['brand'] ?? ''));
         if ($brand === '' || preg_match('/unconfirmed|unknown|possibly|not visible|no brand|unbranded|n\/a/i', $brand)) $brand = 'Unbranded';
@@ -407,3 +409,13 @@ add_action('init', function () {
     foreach ($ids as $pid) { wp_schedule_single_event(time() + 20 + $n * 8, 'sas_ebay_refresh_draft', array((int) $pid)); update_post_meta($pid, '_sas_template_status', 'queued'); $n++; }
     update_option('sas_tidy_20270101b', array('time' => current_time('mysql'), 'queued' => $n), false);
 }, 102);
+
+/* One-time (1 Jan 2027, Marc asked): #1095 shows "Used – Good" to match its description. eBay's own condition stays
+   "Used" because this vehicle-parts category has only one used grade. */
+add_action('init', function () {
+    if (get_option('sas_fix_1095d_20270101')) return;
+    update_option('sas_fix_1095d_20270101', array('time' => current_time('mysql')), false);
+    if (get_post_type(1095) !== 'product') return;
+    update_post_meta(1095, '_sas_condition_label', 'Used – Good');
+    wp_schedule_single_event(time() + 15, 'sas_ebay_refresh_draft', array(1095));
+}, 103);
