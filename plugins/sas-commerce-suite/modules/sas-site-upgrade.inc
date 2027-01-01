@@ -12,6 +12,11 @@
  */
 defined('ABSPATH') || exit;
 
+/** SAS VAT rule: items priced £1,500 and over are sold plus VAT; under £1,500 include VAT. */
+if (!function_exists('sas_price_excludes_vat')) {
+    function sas_price_excludes_vat($price) { return (float) $price >= 1500; }
+}
+
 class SAS_Site_Upgrade {
     const CATS = array(
         'commercial-equipment'          => array('Commercial Equipment', 'Business, catering, hygiene and cleaning equipment, fixtures, fittings and operational kit.'),
@@ -44,6 +49,8 @@ class SAS_Site_Upgrade {
 
         // Checkout postage
         add_action('woocommerce_shipping_init', array(__CLASS__, 'shipping_class'));
+        add_action('woocommerce_cart_calculate_fees', array(__CLASS__, 'vat_fee'));
+        add_filter('woocommerce_get_price_suffix', function ($suffix, $product) { return sas_price_excludes_vat($product->get_price()) ? ' <small class="sas-exvat">+ VAT</small>' : $suffix; }, 10, 2);
         add_filter('woocommerce_shipping_methods', function ($m) { $m['sas_item_postage'] = 'SAS_Item_Postage_Method'; return $m; });
     }
 
@@ -345,6 +352,18 @@ class SAS_Site_Upgrade {
         if (!class_exists('SAS_Item_Postage_Method')) require_once __DIR__ . '/sas-item-postage.inc';
     }
 
+    /* Items £1,500 and over are priced ex VAT: add 20% at checkout (only when WooCommerce is not already calculating tax). */
+    public static function vat_fee($cart) {
+        if (is_admin() && !wp_doing_ajax()) return;
+        if (get_option('woocommerce_calc_taxes') === 'yes') return;
+        $base = 0.0;
+        foreach ($cart->get_cart() as $line) {
+            $p = $line['data'];
+            if ($p && sas_price_excludes_vat($p->get_price())) $base += (float) $line['line_total'];
+        }
+        if ($base > 0) $cart->add_fee('VAT 20% (items priced ex VAT)', round($base * 0.2, 2), false);
+    }
+
     public static function add_shipping_method() {
         if (!class_exists('WC_Shipping_Zones')) return;
         foreach (WC_Shipping_Zones::get_zones() as $z) {
@@ -388,7 +407,7 @@ class SAS_Site_Upgrade {
         echo '<li><strong>Delivery</strong><span>' . ($post !== '' ? 'UK delivery £' . esc_html(number_format((float) $post, 2)) . ' · dispatched within 3 working days' : 'Delivery quoted after order') . '</span></li>';
         echo '<li><strong>Collection</strong><span>Free collection from Chester-le-Street by arrangement</span></li>';
         echo '<li><strong>Returns</strong><span>30-day returns · <a href="' . esc_url(home_url('/terms-conditions/')) . '">see terms</a></span></li>';
-        echo '<li><strong>Prices</strong><span>Include VAT where applicable</span></li>';
+        echo '<li><strong>VAT</strong><span>' . (sas_price_excludes_vat($product->get_price()) ? 'Price excludes VAT — 20% VAT (£' . esc_html(number_format((float) $product->get_price() * 0.2, 2)) . ') is added at checkout' : 'Price includes VAT — no VAT added at checkout') . '</span></li>';
         if ($url) echo '<li class="sas-ebay"><strong>Also on eBay</strong><span><a href="' . esc_url($url) . '" target="_blank" rel="noopener">View this item on eBay ↗</a></span></li>';
         echo '</ul>';
     }
@@ -432,6 +451,7 @@ body.single-product div.product .summary::before{content:none!important;display:
         echo '<div class="wrap"><h1>SAS Site Upgrade</h1>';
         $log = (array) get_option('sas_site_upgrade_log', array());
         echo '<h2>Log</h2><pre id="sas-upg-log" style="white-space:pre-wrap;background:#fff;padding:10px;border:1px solid #ddd">' . esc_html(implode("\n", $log)) . '</pre>';
+        echo '<p id="sas-tax">Tax settings: calc_taxes=' . esc_html(get_option('woocommerce_calc_taxes')) . ', prices_include_tax=' . esc_html(get_option('woocommerce_prices_include_tax')) . '</p>';
         echo '<p>Pending steps: ' . esc_html(implode(', ', (array) get_option('sas_site_upgrade_steps', array())) ?: 'none') . '</p>';
         if (empty($_GET['diag'])) { echo '<p><a href="' . esc_url(admin_url('admin.php?page=sas-site-upgrade&diag=1')) . '">Show diagnostics</a></p></div>'; return; }
         $ids = get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids'));
