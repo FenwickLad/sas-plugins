@@ -155,11 +155,11 @@ final class SAS_Ebay_Category_Check {
         self::lookup_box();
         if (!empty($d['error'])) echo '<div class="notice notice-error"><p>' . esc_html($d['error']) . '</p></div>';
         if (!empty($d['rows'])) {
-            echo '<table class="widefat striped" id="sas-cat-table"><thead><tr><th>Item</th><th>Title</th><th>Current category</th><th>Verdict</th><th>eBay suggestions</th></tr></thead><tbody>';
+            echo '<table class="widefat striped" id="sas-cat-table"><thead><tr><th>Item</th><th>Title</th><th>Current category</th><th>Verdict</th><th>eBay suggestions</th><th>Vehicle fitment</th></tr></thead><tbody>';
             foreach ($d['rows'] as $r) {
                 $s = '';
                 foreach ($r['sugs'] as $i => $g) $s .= ($i + 1) . '. ' . esc_html($g['path']) . ' [' . esc_html($g['id']) . ']<br>';
-                echo '<tr data-item="' . esc_attr($r['item']) . '" data-cat="' . esc_attr($r['cat_id']) . '" data-product="' . (int) $r['product'] . '"><td>' . esc_html($r['item']) . ($r['product'] ? '<br>#' . (int) $r['product'] : '') . '</td><td>' . esc_html($r['title']) . '</td><td>' . esc_html(str_replace(':', ' > ', $r['cat'])) . ' [' . esc_html($r['cat_id']) . ']</td><td>' . esc_html($r['verdict']) . '</td><td style="font-size:12px">' . $s . '</td></tr>';
+                echo '<tr data-item="' . esc_attr($r['item']) . '" data-cat="' . esc_attr($r['cat_id']) . '" data-product="' . (int) $r['product'] . '"><td>' . esc_html($r['item']) . ($r['product'] ? '<br>#' . (int) $r['product'] : '') . '</td><td>' . esc_html($r['title']) . '</td><td>' . esc_html(str_replace(':', ' > ', $r['cat'])) . ' [' . esc_html($r['cat_id']) . ']</td><td>' . esc_html($r['verdict']) . '</td><td style="font-size:12px">' . $s . '</td><td style="font-size:12px">' . esc_html($r['product'] ? (string) (get_post_meta($r['product'], '_sas_fitment_result', true) ?: get_post_meta($r['product'], '_sas_fitment', true)) : '') . '</td></tr>';
             }
             echo '</tbody></table>';
         }
