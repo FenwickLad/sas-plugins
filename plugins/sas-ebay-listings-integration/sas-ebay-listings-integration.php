@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SAS eBay Listings Integration
  * Description: Synchronises active eBay seller listings into WooCommerce and powers the SAS eBay Listings page.
- * Version: 0.4.3
+ * Version: 0.4.4
  * Author: Specialist Auction Services
  * Requires at least: 6.2
  * Requires PHP: 8.0
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SAS_EBAY_VERSION', '0.4.3');
+define('SAS_EBAY_VERSION', '0.4.4');
 
 require_once __DIR__ . '/includes/lister-guard.php'; // safety fixes for the eBay auto lister
 require_once __DIR__ . '/includes/shipping-finder.php'; // WooCommerce > Shipping Finder: cheapest courier quotes
@@ -325,6 +325,11 @@ final class SAS_EBay_Listings_Integration {
             }
 
             $seen[] = $item_id;
+            // Second eBay listing of an asset that already has a website product: keep linked, never copy.
+            if (preg_match('/(\d{10,})/', $item_id, $am) && isset(((array) get_option('sas_ebay_item_aliases', []))[$am[1]])) {
+                $updated++;
+                continue;
+            }
             $title = sanitize_text_field($item['title'] ?? 'eBay listing');
             $url = esc_url_raw($item['itemWebUrl'] ?? '');
 
