@@ -177,7 +177,7 @@ final class SAS_Ebay_Template {
         $ident = is_array($r['identification'] ?? null) ? $r['identification'] : array();
         $listing = is_array($r['listing'] ?? null) ? $r['listing'] : array();
         $specs = is_array($r['specifications'] ?? null) ? $r['specifications'] : array();
-        $e = function ($s) { return esc_html(self::safe_text(wp_strip_all_tags((string) $s))); };
+        $e = function ($s) { $t = self::safe_text(wp_strip_all_tags((string) $s)); if (function_exists('sas_clean_listing_text')) $t = sas_clean_listing_text($t); return esc_html($t); };
 
         $cond_code = (string) get_post_meta($pid, '_sas_ebay_condition', true);
         $cond_label = array('NEW' => 'New', 'LIKE_NEW' => 'Like New', 'NEW_OTHER' => 'New (Other)', 'USED_EXCELLENT' => 'Used – Excellent', 'USED_VERY_GOOD' => 'Used – Very Good', 'USED_GOOD' => 'Used – Good', 'USED_ACCEPTABLE' => 'Used – Acceptable', 'FOR_PARTS_OR_NOT_WORKING' => 'For Parts / Untested')[$cond_code] ?? 'Used';
@@ -419,3 +419,37 @@ add_action('init', function () {
     update_post_meta(1095, '_sas_condition_label', 'Used – Good');
     wp_schedule_single_event(time() + 15, 'sas_ebay_refresh_draft', array(1095));
 }, 103);
+
+/* One-time (1 Jan 2027, Marc approved): clean AI notes/off-eBay wording from existing intake products on the website,
+   set the condition badge from the intake choice, add vehicle fitment where stated, then resend every intake listing. */
+add_action('init', function () {
+    if (get_option('sas_quality_20270101') || !function_exists('sas_clean_ai_result')) return;
+    update_option('sas_quality_20270101', array('time' => current_time('mysql'), 'state' => 'started'), false);
+    $ids = get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids',
+        'meta_query' => array(array('key' => '_sas_intake_item_id', 'compare' => 'EXISTS'))));
+    $n = 0;
+    foreach ($ids as $pid) {
+        $p = get_post($pid);
+        $content = implode("\n\n", array_map('sas_clean_listing_text', preg_split('/\n\s*\n/', wp_strip_all_tags(str_replace(array('</p>', '<br>', '<br />'), "\n\n", (string) $p->post_content)))));
+        wp_update_post(array('ID' => $pid, 'post_content' => wpautop($content), 'post_excerpt' => sas_clean_listing_text(wp_strip_all_tags((string) $p->post_excerpt)), 'post_title' => sas_clean_listing_text((string) $p->post_title)));
+        $r = get_post_meta($pid, '_sas_ai_result', true);
+        if (is_array($r)) update_post_meta($pid, '_sas_ai_result', sas_clean_ai_result($r));
+        $item = absint(get_post_meta($pid, '_sas_intake_item_id', true));
+        $cl = $item && class_exists('SAS_Listing_Quality') ? SAS_Listing_Quality::condition_label((string) get_post_meta($item, '_sas_intake_condition', true)) : '';
+        if ($cl !== '' && !get_post_meta($pid, '_sas_condition_label', true)) update_post_meta($pid, '_sas_condition_label', $cl);
+        if (get_post_meta($pid, '_sas_ebay_offer_id', true)) {
+            wp_schedule_single_event(time() + 20 + $n * 10, 'sas_quality_resend', array((int) $pid));
+            update_post_meta($pid, '_sas_template_status', 'queued');
+            $n++;
+        }
+    }
+    update_option('sas_quality_20270101', array('time' => current_time('mysql'), 'queued' => $n), false);
+}, 104);
+add_action('sas_quality_resend', function ($pid) {
+    $pid = (int) $pid;
+    SAS_Ebay_Template::refresh_one($pid);
+    if (class_exists('SAS_Listing_Quality')) {
+        $fit = SAS_Listing_Quality::apply_fitment($pid);
+        update_post_meta($pid, '_sas_fitment_result', is_wp_error($fit) ? $fit->get_error_message() : ($fit ?: 'not a vehicle part / none stated'));
+    }
+});

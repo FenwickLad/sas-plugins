@@ -77,20 +77,26 @@ final class SAS_Ebay_Prepare {
             $result = get_post_meta($product_id, '_sas_ai_result', true);
             if (!is_array($result)) $result = array();
 
-            // 1. Category from eBay's own suggestions.
+            // 1. Category: Claude chooses from several rounds of eBay suggestions and rates its confidence.
             $category = (string) get_post_meta($product_id, '_sas_ebay_category_id', true);
             $category_name = '';
-            if ($category === '' && function_exists('sas_ebay_suggest_categories_for_product')) {
-                $sug = sas_ebay_suggest_categories_for_product($product_id);
-                if (is_wp_error($sug)) {
-                    $warn[] = 'Category: ' . $sug->get_error_message();
-                } elseif (!empty($sug[0]['category']['categoryId'])) {
-                    $category = (string) $sug[0]['category']['categoryId'];
-                    $category_name = (string) ($sug[0]['category']['categoryName'] ?? '');
+            if ($category === '' && class_exists('SAS_Listing_Quality')) {
+                $pick = SAS_Listing_Quality::pick_category($product_id, $result);
+                if (is_wp_error($pick)) {
+                    $warn[] = 'Category: ' . $pick->get_error_message();
+                } else {
+                    list($category, $category_name, $conf, $why) = $pick;
                     update_post_meta($product_id, '_sas_ebay_category_id', $category);
                     update_post_meta($product_id, '_sas_ebay_category_name', $category_name);
-                } else {
-                    $warn[] = 'Category: eBay gave no suggestion.';
+                    update_post_meta($product_id, '_sas_ebay_category_confidence', $conf);
+                    update_post_meta($product_id, '_sas_ebay_category_reason', $why);
+                    if ($conf !== 'high') $warn[] = 'Category needs a check (' . $conf . ' confidence): ' . $category_name;
+                }
+            } elseif ($category === '' && function_exists('sas_ebay_suggest_categories_for_product')) {
+                $sug = sas_ebay_suggest_categories_for_product($product_id);
+                if (!is_wp_error($sug) && !empty($sug[0]['category']['categoryId'])) {
+                    $category = (string) $sug[0]['category']['categoryId'];
+                    update_post_meta($product_id, '_sas_ebay_category_id', $category);
                 }
             }
             $required = array();
@@ -111,6 +117,7 @@ final class SAS_Ebay_Prepare {
             );
             $cond = $map[$cond_in] ?? 'USED_GOOD';
             update_post_meta($product_id, '_sas_ebay_condition', $cond);
+            if (class_exists('SAS_Listing_Quality') && ($cl = SAS_Listing_Quality::condition_label($cond_in)) !== '') update_post_meta($product_id, '_sas_condition_label', $cl);
             if (class_exists('SAS_Ebay_Template')) { $fixed = SAS_Ebay_Template::fix_condition($product_id); if ($fixed) $cond = $fixed; }
             $log[] = 'Condition ' . $cond;
 
@@ -169,6 +176,10 @@ final class SAS_Ebay_Prepare {
                 $r = SAS_Ebay_Connector::create_or_update_draft($product_id);
                 if (is_wp_error($r)) $warn[] = 'eBay draft: ' . $r->get_error_message();
                 else $log[] = 'eBay draft offer ' . ($r['offerId'] ?? '');
+                if (!is_wp_error($r) && class_exists('SAS_Listing_Quality')) {
+                    $fit = SAS_Listing_Quality::apply_fitment($product_id);
+                    if (is_wp_error($fit)) $warn[] = $fit->get_error_message(); elseif ($fit !== '') $log[] = $fit;
+                }
             }
 
             update_post_meta($product_id, '_sas_prep_status', $warn ? 'needs_review' : 'ready');

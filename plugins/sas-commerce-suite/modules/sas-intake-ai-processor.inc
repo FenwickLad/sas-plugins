@@ -160,7 +160,10 @@ final class SAS_Intake_AI_Processor {
             . '"comparables":[{"title":"","price":null,"currency":"GBP","source":"","url":"","status":"asking|sold|retail|unknown"}],'
             . '"research_sources":[{"title":"","url":"","used_for":""}],'
             . '"review":{"warnings":[],"questions":[]}}' . "\n\n"
-            . "Rules: confidence values are integers 0-100. Keep listing title under 80 characters where practical. UK English. Pricing is guidance only. Prefer sold/completed evidence when available; otherwise clearly label asking or retail prices. Never claim a comparable is sold unless the source establishes that. If pricing evidence is weak, leave price fields null or lower pricing confidence. Keep URLs only when actually found during research.";
+            . "Rules: confidence values are integers 0-100. Keep listing title under 80 characters where practical. UK English. Pricing is guidance only. Prefer sold/completed evidence when available; otherwise clearly label asking or retail prices. Never claim a comparable is sold unless the source establishes that. If pricing evidence is weak, leave price fields null or lower pricing confidence. Keep URLs only when actually found during research. "
+            . "Buyer-facing text (listing fields, brand, model and specification values) must read as a finished shop listing: never add certainty notes such as \"operator-stated\", \"not verified\", \"unconfirmed\" or \"inferred\" in brackets or otherwise; put any doubts in review.warnings instead. "
+            . "Because items are also sold on eBay, never mention viewing or inspection before purchase, anything available separately, by negotiation or at additional cost, services beyond the item itself, phone numbers, emails or websites. "
+            . "condition_summary must agree with the condition note. If the operator notes state a vehicle make, model or year, put them in the title and add specifications named \"Fits\" and, where stated, \"Removed from\"; never guess vehicle fitment from photos.";
     }
 
     private static function extract_output_text( $body ) {
@@ -270,6 +273,7 @@ final class SAS_Intake_AI_Processor {
     private static function apply_to_product( $item_id, $result ) {
         $product_id = absint( get_post_meta( $item_id, '_sas_intake_product_id', true ) );
         if ( ! $product_id || get_post_type( $product_id ) !== 'product' ) return;
+        if ( function_exists( 'sas_clean_ai_result' ) ) $result = sas_clean_ai_result( $result );
         $listing = is_array( $result['listing'] ?? null ) ? $result['listing'] : array();
         $pricing = is_array( $result['pricing'] ?? null ) ? $result['pricing'] : array();
         $ident = is_array( $result['identification'] ?? null ) ? $result['identification'] : array();
