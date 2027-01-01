@@ -152,6 +152,7 @@ final class SAS_Ebay_Category_Check {
         $log = (array) get_option('sas_category_set_log', array());
         if ($log) echo '<div class="notice notice-info"><p>' . implode('<br>', array_map('esc_html', array_slice($log, 0, 15))) . '</p></div>';
         echo '<p>Change category link: <code>' . esc_html(wp_nonce_url(admin_url('admin-post.php?action=sas_category_set'), 'sas_category_set')) . '&amp;product=ID&amp;cat=CATEGORY</code></p>';
+        echo '<p><a class="button" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=sas_refit'), 'sas_refit')) . '">Re-send vehicle fitment for all intake listings</a>' . (isset($_GET['sas_refit']) ? ' ' . (int) $_GET['sas_refit'] . ' queued.' : '') . '</p>';
         self::lookup_box();
         if (!empty($_GET['sas_compat'])) {
             $cat = preg_replace('/\D/', '', (string) $_GET['sas_compat']);

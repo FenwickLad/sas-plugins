@@ -179,7 +179,10 @@ final class SAS_Listing_Quality {
         $cat = (string) get_post_meta($pid, '_sas_ebay_category_id', true);
         if ($cat === '') return '';
         $props = self::compat_properties($cat);
-        if (!in_array('Make', $props, true) || !in_array('Model', $props, true)) return '';
+        $make_prop = in_array('Car Make', $props, true) ? 'Car Make' : (in_array('Make', $props, true) ? 'Make' : '');
+        if ($make_prop === '' || !in_array('Model', $props, true)) return '';
+        $year_prop = in_array('Cars Year', $props, true) ? 'Cars Year' : (in_array('Year', $props, true) ? 'Year' : '');
+        $type_prop = in_array('Cars Type', $props, true) ? 'Cars Type' : '';
         $p = wc_get_product($pid);
         if (!$p) return '';
         $item = absint(get_post_meta($pid, '_sas_intake_item_id', true));
@@ -189,25 +192,42 @@ final class SAS_Listing_Quality {
             . "never guess. If no vehicle make is stated, return empty values.\n\n"
             . "Title: " . $p->get_name() . "\nDescription: " . mb_substr(wp_strip_all_tags($p->get_description()), 0, 1200) . "\nTeam notes: " . mb_substr($notes, 0, 600)
             . "\nSpecifications: " . wp_json_encode(is_array($r) ? ($r['specifications'] ?? array()) : array()) . "\n\n"
-            . "Return ONLY JSON: {\"make\":\"\",\"model\":\"\",\"year_from\":0,\"year_to\":0}. year_from/year_to are the years stated (the same year twice if only one is stated; 0 if none).";
+            . "Return ONLY JSON: {\"make\":\"\",\"model\":\"\",\"variant\":\"\",\"year_from\":0,\"year_to\":0}. model is the base model name (e.g. Defender, Discovery, Transit); "
+            . "variant is any stated version or body length (e.g. 110, 90, TDCi). year_from/year_to are the years stated (the same year twice if only one is stated; 0 if none).";
         $a = self::claude($prompt, array(), 300);
         if (is_wp_error($a)) return $a;
         $make_want = (string) ($a['make'] ?? '');
         if ($make_want === '') { update_post_meta($pid, '_sas_fitment', 'none stated'); return ''; }
-        $make = self::match($make_want, self::compat_values($cat, 'Make'));
+        $make = self::match($make_want, self::compat_values($cat, $make_prop));
         if ($make === '') return new WP_Error('sas_lq_make', 'Fitment: make "' . $make_want . '" not in eBay\'s list.');
-        $model = self::match((string) ($a['model'] ?? ''), self::compat_values($cat, 'Model', array('Make' => $make)));
+        $model = self::match((string) ($a['model'] ?? ''), self::compat_values($cat, 'Model', array($make_prop => $make)));
         if ($model === '') return new WP_Error('sas_lq_model', 'Fitment: model "' . ($a['model'] ?? '') . '" not found for ' . $make . '.');
-        $year_prop = in_array('Cars Year', $props, true) ? 'Cars Year' : (in_array('Year', $props, true) ? 'Year' : '');
+        $base = array(array('name' => $make_prop, 'value' => $make), array('name' => 'Model', 'value' => $model));
         $rows = array();
         $from = (int) ($a['year_from'] ?? 0); $to = (int) ($a['year_to'] ?? 0);
+        if ($to < $from) $to = $from;
+        $years = array();
         if ($year_prop && $from > 1900) {
-            if ($to < $from) $to = $from;
-            $avail = self::compat_values($cat, $year_prop, array('Make' => $make, 'Model' => $model));
-            foreach ($avail as $y) { $yi = (int) $y; if ($yi >= $from && $yi <= $to) $rows[] = array(array('name' => 'Make', 'value' => $make), array('name' => 'Model', 'value' => $model), array('name' => $year_prop, 'value' => $y)); }
+            foreach (self::compat_values($cat, $year_prop, array($make_prop => $make, 'Model' => $model)) as $y) { $yi = (int) $y; if ($yi >= $from && $yi <= $to) $years[] = $y; }
         }
-        if (!$rows) $rows[] = array(array('name' => 'Make', 'value' => $make), array('name' => 'Model', 'value' => $model));
-        $body = array('compatibleProducts' => array_map(function ($props) { return array('compatibilityProperties' => $props); }, array_slice($rows, 0, 100)));
+        $variant = trim((string) ($a['variant'] ?? ''));
+        $types = array();
+        if ($type_prop && $variant !== '') {
+            $filter = array($make_prop => $make, 'Model' => $model);
+            if (count($years) === 1) $filter[$year_prop] = $years[0];
+            foreach (self::compat_values($cat, $type_prop, $filter) as $t) {
+                foreach (preg_split('/[\s,]+/', $variant) as $v) { if ($v !== '' && stripos($t, $v) !== false) { $types[$t] = 1; break; } }
+            }
+        }
+        foreach ($years ?: array('') as $y) {
+            foreach (array_keys($types) ?: array('') as $t) {
+                $row = $base;
+                if ($y !== '') $row[] = array('name' => $year_prop, 'value' => $y);
+                if ($t !== '') $row[] = array('name' => $type_prop, 'value' => $t);
+                $rows[] = $row;
+            }
+        }
+        $body = array('compatibleProducts' => array_map(function ($props) { return array('compatibilityProperties' => $props); }, array_slice($rows, 0, 200)));
         $sku = $p->get_sku() ?: ('SAS-' . $pid);
         $token = SAS_Ebay_Connector::get_access_token();
         if (is_wp_error($token)) return $token;
@@ -221,9 +241,21 @@ final class SAS_Listing_Quality {
             $b = json_decode(wp_remote_retrieve_body($res), true);
             return new WP_Error('sas_lq_compat', 'Fitment not accepted by eBay: ' . ($b['errors'][0]['longMessage'] ?? $b['errors'][0]['message'] ?? 'HTTP ' . $code));
         }
-        $line = $make . ' ' . $model . ($from ? ' ' . $from . ($to > $from ? '–' . $to : '') : '');
+        $line = $make . ' ' . $model . ($types ? ' (' . implode(', ', array_keys($types)) . ')' : '') . ($from ? ' ' . $from . ($to > $from ? '–' . $to : '') : '') . ' – ' . count($rows) . ' row(s)';
         update_post_meta($pid, '_sas_fitment', $line);
         return 'Fitment ' . $line;
+    }
+
+    /** Re-run fitment for live intake listings (admin action). */
+    public static function admin_refit(): void {
+        if (!current_user_can('manage_woocommerce')) wp_die('Not allowed.');
+        check_admin_referer('sas_refit');
+        $ids = get_posts(array('post_type' => 'product', 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids',
+            'meta_query' => array(array('key' => '_sas_intake_item_id', 'compare' => 'EXISTS'), array('key' => '_sas_ebay_offer_id', 'compare' => 'EXISTS'))));
+        $n = 0;
+        foreach ($ids as $pid) { wp_schedule_single_event(time() + 5 + $n * 6, 'sas_refit_one', array((int) $pid)); $n++; }
+        wp_safe_redirect(admin_url('admin.php?page=sas-category-check&sas_refit=' . $n));
+        exit;
     }
 
     /* ---------------- Review Queue hint ---------------- */
@@ -242,3 +274,8 @@ final class SAS_Listing_Quality {
     }
 }
 add_action('admin_notices', array('SAS_Listing_Quality', 'queue_notice'));
+add_action('admin_post_sas_refit', array('SAS_Listing_Quality', 'admin_refit'));
+add_action('sas_refit_one', function ($pid) {
+    $fit = SAS_Listing_Quality::apply_fitment((int) $pid);
+    update_post_meta((int) $pid, '_sas_fitment_result', is_wp_error($fit) ? $fit->get_error_message() : ($fit ?: 'not a vehicle part / none stated'));
+});
